@@ -24,7 +24,8 @@ export class UI {
     const phone = matchMedia('(max-width: 600px), (max-height: 600px)');
     $('options').open = !phone.matches;
     $('view').addEventListener('pointerdown', () => {
-      if (phone.matches) $('options').open = false;
+      // Not at once: this touch must not land on a joystick that wasn't visible
+      if (phone.matches) setTimeout(() => ($('options').open = false));
     });
     this.read();
   }

@@ -44,7 +44,7 @@ const BURSTS = {
 // Tones on top of the noise. Pitch at the start and the end in Hz, loudness, length in s
 const TONES = { bounce: [210, 95, 0.6, 0.2] };
 
-const WIND = 0.05; // loudness of an average gust
+const WIND = 0.04; // loudness of an average gust
 const RUMBLE = 0.5; // of a tram right next to you
 
 export class Sound {
@@ -74,7 +74,11 @@ export class Sound {
     this.wind.filter = context.createBiquadFilter();
     this.wind.filter.type = 'bandpass';
     this.wind.source.disconnect();
-    this.wind.source.connect(this.wind.filter).connect(this.wind.gain);
+    // Phone speakers play little but the hiss, which sounds like waves on a beach
+    const hiss = context.createBiquadFilter();
+    hiss.type = 'lowpass';
+    hiss.frequency.value = 450;
+    this.wind.source.connect(this.wind.filter).connect(hiss).connect(this.wind.gain);
   }
 
   addLoop(buffer) {
@@ -99,10 +103,10 @@ export class Sound {
     ease(this.master.gain, this.enabled ? 1 : 0);
     if (!this.enabled) return;
 
-    // Slow gusts, and some more air when running
-    const gust = 1 + 0.4 * Math.sin(0.37 * now) + 0.3 * Math.sin(0.91 * now + 1);
+    // Slow, gentle gusts, and some more air when running
+    const gust = 1 + 0.14 * Math.sin(0.37 * now) + 0.1 * Math.sin(0.91 * now + 1);
     ease(this.wind.gain.gain, WIND * (gust + speed / 30));
-    ease(this.wind.filter.frequency, 300 + 130 * gust + 8 * speed);
+    ease(this.wind.filter.frequency, 300 + 60 * gust + 8 * speed);
 
     trams.forEach(({ gain, pan, pitch }, i) => {
       this.rumble ??= createRumble(context);
