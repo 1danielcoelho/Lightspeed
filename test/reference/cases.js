@@ -21,20 +21,22 @@ export const CASES = {
   'backward at 0.89c': { at: [2, 0, -6], yaw: 0, run: [0, 0, 10], c: 5 },
   'backward at 0.995c': { at: [2, 0, -6], yaw: 0, run: [0, 0, 10], c: 1 },
   'cube and ball, c = 3': { at: [5.5, 0, 9.5], yaw: 0.05, run: [2, 0, -3], c: 3, t: 2.1 },
+  // The nearest part is seen to bounce first
+  'ball halfway through a bounce, c = 5': { at: [2.6, 0, 7.6], yaw: 0, pitch: -0.55, run: [0, 0, 0], c: 5, t: 0.4 },
   'jumping by the trams at 0.89c': { at: [-20, 1, 13.9], yaw: -1.8, run: [9, 4, 0], c: 5, t: 3 },
   'contraction only, 0.89c': {
     at: plaza, yaw: 0.15, run: [0, 0, -10], c: 5, effects: { ...on, delay: false },
   },
 };
 
-export function setUp({ at, yaw, run, c, t = 1, effects = on }, quality) {
+export function setUp({ at, yaw, pitch = 0.05, run, c, t = 1, effects = on }, quality) {
   const movers = new Movers(quality);
   for (let i = 0; i < 100; i++) movers.update(t / 100, c);
   const player = new Player([], at);
   player.w = run;
   player.eyeW = run[1];
   player.yaw = yaw;
-  player.pitch = 0.05;
+  player.pitch = pitch;
   return { movers, player, eye: player.eye, c, effects };
 }
 

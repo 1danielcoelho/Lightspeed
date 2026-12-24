@@ -228,10 +228,7 @@ ${defines}
 uniform sampler2D uSpectra; // see spectrum.js: colour by row and log2 of the Doppler factor
 uniform bool uDoppler;
 uniform bool uBeaming;
-uniform float uExposure;
-uniform float uCorrection; // the user's brightness slider
-uniform float uAdaptation; // 0 for none, 1 would remove every difference in brightness
-uniform float uUsual; // brightness of a sunlit stone wall at rest
+uniform float uExposure; // the brightness slider
 uniform sampler2DShadow uShadowMap; // baked once from the static village
 uniform mat4 uShadowMatrix;
 uniform sampler2D uSign; // white text on black
@@ -331,16 +328,8 @@ vec3 clockColor(vec2 p, float time) {
 
 const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
 
-// Eyes adapt to each part of the view separately. This softens the enormous differences in
-// brightness across the view that come from the motion alone, and leaves the scene's own.
-float localAdaptation() {
-  int row = 3 * M_STONE;
-  vec3 wall = 0.6 * spectrum(row) + spectrum(row + 1) + spectrum(row + 2);
-  return pow(clamp(dot(wall, LUMINANCE) * gGain / uUsual, 1e-6, 1e6), -uAdaptation);
-}
-
 vec4 display(vec3 color) {
-  color *= gGain * localAdaptation() * uCorrection;
+  color *= gGain;
   // Pure spectral colours are outside what a screen can show: fade them until they fit
   float grey = max(dot(color, LUMINANCE), 0.0);
   float low = min(color.r, min(color.g, color.b));

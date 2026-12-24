@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Lightspeed</title>
     <meta name="description" content="Walk around a village where you choose the speed of light" />
     <link rel="icon" href="data:," />
@@ -17,32 +17,37 @@
         background: #9db8d2;
         color: #fff;
         font: 18px/1.5 system-ui, sans-serif;
+        touch-action: none; /* no zooming or pulling to refresh while playing */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
       }
       #view {
         display: block;
         width: 100vw;
-        height: 100vh;
+        height: 100dvh;
         cursor: grab;
         touch-action: none;
       }
       #view:active { cursor: grabbing; }
       #panel, #help {
         position: fixed;
-        left: 12px;
+        left: max(12px, env(safe-area-inset-left));
         box-sizing: border-box;
         border-radius: 10px;
         background: #000a;
       }
       #panel {
-        top: 12px;
+        top: max(12px, env(safe-area-inset-top));
         width: min(340px, 100vw - 24px);
-        max-height: calc(100vh - 24px);
+        max-height: calc(100dvh - 24px);
         padding: 14px 18px;
         overflow: auto;
+        touch-action: pan-y;
         font-variant-numeric: tabular-nums;
       }
       #help {
-        bottom: 12px;
+        bottom: max(12px, env(safe-area-inset-bottom));
         max-width: calc(100vw - 24px);
         padding: 8px 16px;
         pointer-events: none;
@@ -61,6 +66,47 @@
       summary { margin-top: 12px; cursor: pointer; }
       #effects { margin-top: 14px; }
       #effects label { margin-top: 4px; }
+      /* The joystick jumps to wherever the thumb lands. This is where it rests. */
+      #stick, #jump {
+        position: fixed;
+        box-sizing: border-box;
+        border: 2px solid #fff8;
+        border-radius: 50%;
+        background: #0004;
+      }
+      #stick {
+        left: calc(90px + env(safe-area-inset-left));
+        top: calc(100dvh - 90px - env(safe-area-inset-bottom));
+        width: 120px;
+        height: 120px;
+        margin: -60px;
+        pointer-events: none;
+      }
+      #stick::after {
+        content: '';
+        position: absolute;
+        inset: 32px;
+        border-radius: 50%;
+        background: #fffa;
+        transform: var(--knob, none);
+      }
+      #jump {
+        right: calc(30px + env(safe-area-inset-right));
+        bottom: calc(45px + env(safe-area-inset-bottom));
+        width: 90px;
+        height: 90px;
+        padding: 0;
+        color: #fff;
+        font: inherit;
+        touch-action: none;
+      }
+      #jump:active { background: #fff6; }
+      body:not(.touch) :is(#stick, #jump), .touch #help { display: none; }
+      #help .touch-help { display: none; }
+      @media (pointer: coarse) {
+        #help .touch-help { display: inline; }
+        #help .mouse-help { display: none; }
+      }
       #crosshair {
         position: fixed;
         left: 50%;
@@ -89,20 +135,25 @@
           <label><input id="contraction" type="checkbox" checked /> Length contraction</label>
           <label><input id="delay" type="checkbox" checked /> Light travel delay</label>
           <label><input id="dilation" type="checkbox" checked /> Time dilation</label>
-          <label><input id="doppler" type="checkbox" checked /> Doppler shift</label>
-          <label><input id="beaming" type="checkbox" checked /> Beaming</label>
+          <label><input id="doppler" type="checkbox" checked /> Doppler shift (color)</label>
+          <label><input id="beaming" type="checkbox" checked /> Beaming (brightness)</label>
         </div>
         <label>Brightness <output id="exposure-value"></output>
           <input id="exposure" type="range" min="-8" max="8" step="0.5" value="0" /></label>
-        <label><input id="adaptation" type="checkbox" checked /> Eyes adapt to brightness</label>
         <label>Field of view <output id="fov-value"></output>
           <input id="fov" type="range" min="60" max="130" step="1" /></label>
         <label>Look sensitivity <output id="sensitivity-value"></output>
           <input id="sensitivity" type="range" min="0.2" max="3" step="0.1" /></label>
         <label><input id="crosshair-toggle" type="checkbox" /> Crosshair</label>
+        <label><input id="sound" type="checkbox" checked /> Sound</label>
       </details>
     </div>
-    <div id="help">Drag to look · WASD to move · Shift to sprint · Space to jump · Wheel changes the speed of light</div>
+    <div id="stick"></div>
+    <button id="jump">Jump</button>
+    <div id="help">
+      <span class="mouse-help">Drag to look · WASD to move · Shift to sprint · Space to jump · Wheel changes the speed of light</span>
+      <span class="touch-help">Left thumb to move, further out to sprint · Right thumb to look around</span>
+    </div>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

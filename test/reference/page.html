@@ -20,7 +20,7 @@
   window.capture = (name) => {
     const { movers, player, c, effects } = setUp(CASES[name], quality);
     view ??= new View(
-      document.getElementById('view'), buildVillage(quality), movers, buildHills(quality), true,
+      document.getElementById('view'), buildVillage(quality), movers, buildHills(quality), { check: true },
     );
     view.movers = movers; // same objects every time, only their state differs
     view.camera.aspect = WIDTH / HEIGHT;

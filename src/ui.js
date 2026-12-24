@@ -12,7 +12,7 @@ const cToSlider = (c) => Math.sqrt(Math.log(c) / Math.log(REAL_C));
 
 export class UI {
   constructor(onChange) {
-    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true, exposure: 0, adaptation: true, effects: {} };
+    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true, sound: true, exposure: 0, effects: {} };
     this.onChange = onChange;
 
     $('c').value = cToSlider(this.settings.c);
@@ -20,7 +20,7 @@ export class UI {
     $('sensitivity').value = this.settings.sensitivity;
     $('crosshair-toggle').checked = this.settings.crosshair;
     $('panel').addEventListener('input', () => this.read());
-    $('options').open = innerWidth > 700; // small screens start with just the readouts
+    $('options').open = Math.min(innerWidth, innerHeight) > 600; // phones start with just the readouts
     this.read();
   }
 
@@ -33,7 +33,7 @@ export class UI {
       this.settings.effects[name] = $(name).checked;
     }
     this.settings.exposure = $('exposure').valueAsNumber;
-    this.settings.adaptation = $('adaptation').checked;
+    this.settings.sound = $('sound').checked;
     $('exposure-value').textContent = formatStops(this.settings.exposure);
     $('c-value').textContent = formatSpeed(this.settings.c);
     $('fov-value').textContent = `${this.settings.fov}°`;

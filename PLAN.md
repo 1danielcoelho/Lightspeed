@@ -82,11 +82,7 @@ Things this shows that an RGB shift can't:
 
 ### Beaming
 
-Total brightness scales as `D^4`. Straight ahead that is about 9x at 0.5c, 80x at 0.8c, 360x at 0.9c and 160,000x at 0.995c, with the inverse behind you. No screen can show that range, so three things keep the view readable:
-
-- **Tone mapping** at the end of the same shader, which avoids an extra pass.
-- **Eyes that adapt,** on by default. The overall exposure follows the brightness of the view, and each part of the view is also adjusted a little on its own. This changes brightness only, never hue, and does nothing at rest.
-- **A brightness slider** on top. With adaptation off, you see the raw `D^4`.
+Total brightness scales as `D^4`. Straight ahead that is about 9x at 0.5c, 80x at 0.8c, 360x at 0.9c and 160,000x at 0.995c, with the inverse behind you. No screen can show that range, and that is part of the effect: running makes the view ahead blindingly bright and leaves black behind you. Nothing compensates for it. Tone mapping at the end of the shader only makes bright colours fade to white instead of clipping. A brightness slider works like a camera's exposure setting, for looking into the darkness behind you.
 
 The two colour switches split the effect cleanly: Doppler alone shifts the spectrum but keeps its total power, and beaming alone applies the `D^4`.
 
@@ -113,6 +109,7 @@ All motion is an explicit function of time, so the shader can evaluate any past 
 - Rotating objects follow their village-frame paths and aren't contracted, since a rigid spinning body isn't well defined in relativity.
 - Moving things are lit as if they were at rest.
 - Sky light counts double, to stand in for light bouncing between surfaces.
+- A bounce reverses the ball's speed instantly. A real one would squash for a moment.
 - The sun's disc is drawn about 1000 times too dim, since a screen can't show it anyway.
 - Gravity is a plain downward acceleration. Sound is ordinary.
 
@@ -124,7 +121,7 @@ A village square about 60 m across, with each piece there to show something:
 - **Eight clock towers:** delay, dilation and simultaneity.
 - **Two trams running straight through, between two tunnels:** contraction and Terrell rotation while you stand still.
 - **A windmill and a carousel:** bent spokes from light delay.
-- **A cube turning on its corner and a bouncing striped ball** in the square: simple shapes that are easy to compare with textbook pictures. A sphere should always have a round outline.
+- **A cube turning on its corner and a bouncing striped ball** in the square: simple shapes that are easy to compare with textbook pictures. A sphere should always have a round outline. When the ball bounces, you see its nearest part turn around first, so for a moment it seems to turn inside out.
 - **A few blocky villagers** walking loops, plus trees and lamp posts.
 - **Hills with pines** beyond the player's reach, for a horizon.
 - **Sky** drawn per pixel, so it gets aberration, Doppler and beaming with no mesh.
@@ -134,7 +131,7 @@ Phones get edges of at most 0.5 m on buildings and 0.25 m on towers and villager
 ## 4. Movement and controls
 
 - **Desktop:** WASD, drag to look, Space to jump, Shift to sprint. The cursor is never captured, so the sliders stay usable while moving.
-- **Mobile:** left thumb joystick (push to the edge to sprint), right thumb look, jump button.
+- **Mobile:** left thumb joystick, starting wherever the thumb lands (push further out to sprint), right thumb look, jump button. They appear at the first touch.
 - **Never reaching c:** the game sets a target `w`, and the real speed is `w / sqrt(1 + w²/c²)`. Walk is `w` = 3 m/s and sprint is 10 m/s. The same rule applies to falling and to every moving object.
 - **Smooth acceleration:** the image depends on velocity, so instant starts would make it snap. Running speeds up evenly in rapidity, the eyes follow the feet through a spring when jumping and landing, and below c = 8 m/s jumps get lower but take as long.
 - **Collision:** player box against axis-aligned boxes, in the village frame. Villagers and trams aren't solid.
@@ -151,7 +148,7 @@ The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) 
 
 **HUD:** current speed in m/s and as a fraction of c, gamma, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
 
-**Options:** speed of light, field of view, the five switches, brightness and eye adaptation, mouse sensitivity, crosshair, sound.
+**Options:** speed of light, field of view, the five switches, brightness, mouse sensitivity, crosshair, sound.
 
 **Crosshair:** a small fixed dot, on by default, as a visual anchor against motion sickness.
 
@@ -192,7 +189,7 @@ This checks the physics of the image. The accuracy of the colours still depends 
 
 - Plain ES modules with no build step. three.js is pinned and stored in the repo.
 - `WebGLRenderer` with one shared custom shader. No post-processing passes.
-- Pixel ratio capped on mobile.
+- Pixel ratio of at most 2. It drops further, to no less than 1, if the frame rate is below 45 and dropping it helps. Phones also get a coarser mesh and a smaller shadow map.
 - Hosted like uassets: this repo's own GitHub Action publishes every push to `main` at `1danielcoelho.github.io/Lightspeed/`. The blog repo isn't involved, apart from a post linking to the page.
 
 ```
@@ -210,8 +207,9 @@ src/
   ui.js            HUD and options
   spectrum.js      what every material looks like at every Doppler shift
   spectra-data.js  measured spectra, generated
-  exposure.js      eyes adapting to brightness
-  audio.js         (phase 5)
+  input.js         keys, mouse and touch
+  audio.js         footsteps, jumps and landings
+  resolution.js    fewer pixels when the frame rate is poor
 tools/             makes spectra-data.js from the downloaded measurements
 test/              Node tests
   reference/       reference ray tracer and image comparison
@@ -223,9 +221,9 @@ Each phase ends with something that runs.
 
 1. **Walkable village.** Built and published. Page, scene, desktop controls, collisions, HUD, crosshair, deploy workflow, landscape, shadows, and the moving objects from phase 4 without relativity.
 2. **Static distortion.** Built. Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
-3. **Colour.** Built. Material spectra, lookup texture, beaming, tone mapping, exposure. *Done when:* colours match the reference's full spectral integration and the view stays readable at 0.9c.
+3. **Colour.** Built. Material spectra, lookup texture, beaming, tone mapping. *Done when:* the lookup matches a full integration over the spectrum.
 4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation. *Done when:* they match the reference and nothing jitters near c.
-5. **Mobile and polish.** Touch controls, sound, performance pass on a real phone.
+5. **Mobile and polish.** Built, but only tried in Chrome's phone emulation so far. Touch controls, sound, performance pass on a real phone.
 6. **Blog post,** with screenshots of the finished thing.
 
 Phase 2 comes early because it carries the most risk.
@@ -236,6 +234,6 @@ Phase 2 comes early because it carries the most risk.
 |---|---|
 | Visible kinks or cracks near the camera | Finer mesh there, walls extended below ground |
 | Solver precision on mobile GPUs | `highp` floats, camera-relative coordinates and times |
-| Extreme brightness range near c | Eye adaptation, brightness slider |
+| Extreme brightness range near c | Tone mapping, brightness slider |
 | Motion sickness | Smooth acceleration, no head bob, FOV setting |
 | Fullscreen gaps on phones | Touch controls that don't need it |
