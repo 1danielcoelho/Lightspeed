@@ -148,7 +148,7 @@ float hand(vec2 p, float turns, float len, float halfWidth, float aa) {
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, length(p - direction * along));
 }
 
-// An ordinary clock: `time` is in seconds since midnight, and the second hand sweeps smoothly
+// An ordinary clock. The time is in seconds since midnight, and the second hand sweeps smoothly
 vec3 clockColor(vec2 p, float time) {
   float aa = max(fwidth(p.x), fwidth(p.y));
   float r = length(p);
