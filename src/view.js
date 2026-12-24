@@ -35,10 +35,10 @@ export class View {
       uGamma: { value: 1 },
       uDelay: { value: true },
       uContraction: { value: true },
-      uClock: { value: new THREE.Vector2() },
+      uClock: { value: new THREE.Vector3() },
       uPivot: { value: motions.map((m) => new THREE.Vector4(...m.pivot, m.kind)) },
       uPhase: { value: motions.map(() => new THREE.Vector4()) },
-      uMotionClock: { value: motions.map(() => new THREE.Vector2()) },
+      uMotionClock: { value: motions.map(() => new THREE.Vector3()) },
       uSign: { value: createSign() },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
@@ -173,16 +173,18 @@ export class View {
     uniforms.uBeaming.value = effects.beaming;
     uniforms.uExposure.value = 2 ** stops;
 
-    // Clocks wrap after 12 hours. Small numbers keep the second hand precise.
-    const reading = (t) => ((t % 43200) + 43200) % 43200;
-    uniforms.uClock.value.set(reading(time), 1 / c);
+    // Clocks wrap after 12 seconds. Small numbers keep the fast hand precise.
+    const reading = (t) => ((t % 12) + 12) % 12;
+    uniforms.uClock.value.set(reading(time), 1 / c, 0);
     this.movers.motions.forEach((m, i) => {
       // Light delay shows past trips of a tram; without it, the camera's "now" may be ahead
       const trip = Math.sign(m.speed) * (m.lap - (delay ? 0 : 1)) * 2 * TRAM_RANGE;
       const phase = m.phase + (m.lap === null ? 0 : trip);
       const beta = m.rate / c;
       uniforms.uPhase.value[i].set(phase, m.kind === BOUNCE ? m.height : m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
-      uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c);
+      // What is simultaneous on board isn't in the village: there, the front of a dial lags
+      const skew = effects.dilation ? (m.rate * m.clockArm) / (c * c) : 0;
+      uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c, skew);
     });
     const tram = Math.abs(this.movers.motions[0].rate);
     this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);

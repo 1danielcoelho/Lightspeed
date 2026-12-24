@@ -84,9 +84,10 @@ out float vDelay;
 flat out int vMaterial;
 flat out int vMotion; // -1 for the static village
 flat out int vSlides;
-flat out vec2 vClock; // reading now, seconds per metre of delay
+// Reading now, seconds per metre of delay, seconds per metre forward along the moving object
+flat out vec3 vClock;
 
-uniform vec2 uClock;
+uniform vec3 uClock;
 
 #ifdef MOVING
 in float motion;
@@ -94,7 +95,7 @@ in vec2 swing;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
 // phase now, limb swings per turn or height of bounce, phase per metre of delay, 1/gamma
 uniform vec4 uPhase[${motionCount}];
-uniform vec2 uMotionClock[${motionCount}];
+uniform vec3 uMotionClock[${motionCount}];
 
 vec3 flatten(vec3 p) {
 #ifdef SHADOW
@@ -312,17 +313,18 @@ float hand(vec2 p, float turns, float len, float halfWidth, float aa) {
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, length(p - direction * along));
 }
 
-// An ordinary clock. The time is in seconds since midnight, and the second hand sweeps smoothly
+// A fast clock, so that differences in rate are easy to see: the long red hand goes around once
+// per second, and the short black one moves on by one mark each time. The dials are screens: the
+// tip of a real hand this fast would outrun slow light, but a picture of one may.
 vec3 clockColor(vec2 p, float time) {
   float aa = max(fwidth(p.x), fwidth(p.y));
   float r = length(p);
   float ink = smoothstep(0.88 - aa, 0.88 + aa, r);
   float tick = abs(fract(atan(p.x, p.y) / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * r;
   ink = max(ink, (1.0 - smoothstep(0.03 - aa, 0.03 + aa, tick)) * step(0.72, r));
-  ink = max(ink, hand(p, fract(time / 43200.0), 0.42, 0.06, aa));
-  ink = max(ink, hand(p, fract(time / 3600.0), 0.68, 0.04, aa));
+  ink = max(ink, hand(p, fract(time / 12.0), 0.48, 0.06, aa));
   vec3 color = mix(look(M_CLOCKFACE), look(M_BLACKPAINT), ink);
-  color = mix(color, look(M_REDPAINT), hand(p, fract(time / 60.0), 0.78, 0.022, aa));
+  color = mix(color, look(M_REDPAINT), hand(p, fract(time), 0.78, 0.035, aa));
   return r > 0.95 ? look(M_STONE) : color; // a round dial on a square of stone
 }
 
@@ -363,7 +365,7 @@ in float vDelay;
 flat in int vMaterial;
 flat in int vMotion;
 flat in int vSlides;
-flat in vec2 vClock;
+flat in vec3 vClock;
 
 void main() {
   // Trams exist only between the curtains of their sheds
@@ -381,7 +383,11 @@ void main() {
   vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   startPixel(D, n, max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n));
   vec3 color = look(vMaterial);
-  if (vMaterial == M_CLOCKFACE) color = clockColor(vUv, vClock.x - vDelay * vClock.y);
+  if (vMaterial == M_CLOCKFACE) {
+    // Trams face +x, and the carousel's clock travels towards its own -z
+    float forward = vSlides == 1 ? vBody.x : -vBody.z;
+    color = clockColor(vUv, vClock.x - vDelay * vClock.y - forward * vClock.z);
+  }
   if (vMaterial == M_SIGN) {
     // vUv spans the whole tram wall, 20 x 5 cells
     vec2 cell = (vUv + 1.0) * vec2(10.0, 2.5);

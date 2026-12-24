@@ -93,7 +93,11 @@ The clock you *see* doesn't simply run slow. Run towards a tower and its hands s
 - **A clock on the carousel rim** next to a fixed one. It falls further behind every lap, even while you stand still.
 - **Identical towers at different distances.** With slow light, the far ones visibly show an earlier time.
 
-All clocks start at your local time and run at normal speed, so you know what a second should look like.
+The clocks are not ordinary ones, because a real second hand is too slow to compare rates by eye. The long red hand goes around once per second, and the short black one once every 12 seconds, one mark per turn of the red hand.
+
+With slow light the red hand bends, because the light from different parts of a dial left at different times. The dials are screens rather than mechanical clocks: below about 9 m/s the tip of the red hand on the biggest tower outruns light, which a picture can do and a real hand can't. You can then see the same hand in several places at once.
+
+On a tram the dial is in sync for its passengers, so seen from the village its front lags behind its back by `v L / c²` over a length `L`. That is the relativity of simultaneity.
 
 ### Moving objects
 

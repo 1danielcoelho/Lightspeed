@@ -30,13 +30,12 @@ const sound = new Sound();
 
 // --- Loop --------------------------------------------------------------------------------
 
-const midnight = new Date().setHours(0, 0, 0, 0);
-let time = (Date.now() - midnight) / 1000; // what the village clocks show, s since local midnight
+let time = 0; // what the village clocks show, s
 let last = performance.now();
 view.renderer.setAnimationLoop(() => {
   const now = performance.now();
   const elapsed = (now - last) / 1000;
-  const dt = Math.min(elapsed, 0.1); // nothing leaps ahead after a stall, except the clocks
+  const dt = Math.min(elapsed, 0.1); // nothing leaps ahead after a stall
   last = now;
   const { c, effects } = ui.settings;
   const villageDt = player.update(dt, input.read(), c, effects.dilation);
@@ -45,7 +44,7 @@ view.renderer.setAnimationLoop(() => {
   sound.enabled = ui.settings.sound;
   if (heard) sound.play(heard);
   sound.update(ambience.update(dt, player, c, effects), Math.hypot(...player.w));
-  time += elapsed - dt + villageDt;
+  time += villageDt;
   view.keepPace(elapsed);
   view.draw(player, time, c, effects, ui.settings.exposure);
   ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c));
