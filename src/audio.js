@@ -101,8 +101,8 @@ export class Sound {
 
     // Slow gusts, and some more air when running
     const gust = 1 + 0.4 * Math.sin(0.37 * now) + 0.3 * Math.sin(0.91 * now + 1);
-    ease(this.wind.gain.gain, WIND * (gust + speed / 10));
-    ease(this.wind.filter.frequency, 300 + 130 * gust + 25 * speed);
+    ease(this.wind.gain.gain, WIND * (gust + speed / 30));
+    ease(this.wind.filter.frequency, 300 + 130 * gust + 8 * speed);
 
     trams.forEach(({ gain, pan, pitch }, i) => {
       this.rumble ??= createRumble(context);

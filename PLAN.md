@@ -131,7 +131,7 @@ Phones get edges of at most 0.5 m on buildings and 0.25 m on towers and villager
 ## 4. Movement and controls
 
 - **Desktop:** WASD, drag to look, Space to jump, Shift to sprint. The cursor is never captured, so the sliders stay usable while moving.
-- **Mobile:** left thumb joystick, starting wherever the thumb lands (push further out to sprint), right thumb look, jump button. They appear at the first touch.
+- **Mobile:** left thumb joystick (push further out to sprint), which also comes to a thumb landing elsewhere on the left half. Any other touch looks around. Jump button. They appear at the first touch.
 - **Never reaching c:** the game sets a target `w`, and the real speed is `w / sqrt(1 + w²/c²)`. Walk is `w` = 3 m/s and sprint is 10 m/s. The same rule applies to falling and to every moving object.
 - **Smooth acceleration:** the image depends on velocity, so instant starts would make it snap. Running speeds up evenly in rapidity, the eyes follow the feet through a spring when jumping and landing, and below c = 8 m/s jumps get lower but take as long.
 - **Collision:** player box against axis-aligned boxes, in the village frame. Villagers and trams aren't solid.

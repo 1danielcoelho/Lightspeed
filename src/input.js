@@ -1,7 +1,7 @@
 // Turns keys, mouse and touches into {forward, right, sprint, jump}, and dragging into turning.
 //
-// On touch screens the left half of the view is a joystick that starts wherever the thumb
-// lands, and the right half looks around. A mouse looks around everywhere.
+// On touch screens there is a joystick in the corner, which also comes to any thumb that lands
+// elsewhere on the left half. All other touches look around, and so does the mouse.
 
 const WALK_RADIUS = 45; // px from where the thumb landed to full walking speed
 const SPRINT_RADIUS = 70;
@@ -11,6 +11,13 @@ export function joystick(dx, dy) {
   const distance = Math.hypot(dx, dy);
   const scale = 1 / Math.max(distance, WALK_RADIUS);
   return { right: dx * scale, forward: -dy * scale, sprint: distance > SPRINT_RADIUS };
+}
+
+/** The joystick stays where it is if the thumb lands on it, and otherwise goes to the thumb. */
+function stickCentre(x, y) {
+  const { left, top, width } = document.getElementById('stick').getBoundingClientRect();
+  const [restX, restY] = [left + width / 2, top + width / 2];
+  return Math.hypot(x - restX, y - restY) <= width / 2 ? [restX, restY] : [x, y];
 }
 
 export class Input {
@@ -26,11 +33,14 @@ export class Input {
       const touch = event.pointerType === 'touch';
       // Touching once swaps the instructions for the joystick and the jump button
       if (touch) document.body.classList.add('touch');
-      const stick = touch && event.clientX < innerWidth / 2;
-      if ([...this.pointers.values()].some((p) => p.stick === stick)) return;
-      this.pointers.set(event.pointerId, { stick, x: event.clientX, y: event.clientY });
+      const taken = (stick) => [...this.pointers.values()].some((p) => p.stick === stick);
+      const stick = touch && event.clientX < innerWidth / 2 && !taken(true);
+      if (taken(stick)) return;
+      const { clientX, clientY } = event;
+      const [x, y] = stick ? stickCentre(clientX, clientY) : [clientX, clientY];
+      this.pointers.set(event.pointerId, { stick, x, y });
       canvas.setPointerCapture(event.pointerId);
-      if (stick) this.moveStick(event.clientX, event.clientY, 0, 0);
+      if (stick) this.moveStick(x, y, clientX - x, clientY - y);
     });
     canvas.addEventListener('pointermove', (event) => {
       const pointer = this.pointers.get(event.pointerId);
@@ -46,6 +56,10 @@ export class Input {
       if (this.pointers.get(event.pointerId)?.stick) this.releaseStick();
       this.pointers.delete(event.pointerId);
     });
+    // Keep browsers from taking touches for their own gestures, such as pulling to refresh
+    for (const type of ['touchstart', 'touchmove']) {
+      canvas.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+    }
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('wheel', (event) => onWheel(-Math.sign(event.deltaY)), { passive: true });
 
