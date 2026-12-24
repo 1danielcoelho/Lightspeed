@@ -40,12 +40,29 @@ test('no part of any mover reaches light speed, limbs included', () => {
   }
 });
 
-test('clock hands stay below light speed and make one turn per second if they can', () => {
-  const mesh = buildVillage();
-  const dials = mesh.halfWidths.filter((_, i) => mesh.materials[i] === MATERIAL_ID.clockFace);
-  assert.equal(Math.max(...dials), CLOCK.radius);
-  for (const c of [1, 2, 5, 9]) assert.ok(2 * Math.PI * clockSpeed(c) * CLOCK.hand * CLOCK.radius < 0.901 * c);
-  for (const c of [10, 20, 299792458]) assert.equal(clockSpeed(c), 1);
+test('clocks keep time until their own motor fails, and no hand reaches light speed', () => {
+  const sizes = (mesh) => [...new Set(mesh.halfWidths.filter((_, i) => mesh.materials[i] === MATERIAL_ID.clockFace))];
+  assert.deepEqual(sizes(buildVillage()), [CLOCK.central, CLOCK.tower]);
+  assert.deepEqual(sizes(new Movers().mesh), [CLOCK.moving]);
+  for (const radius of [CLOCK.central, CLOCK.tower, CLOCK.moving]) {
+    const tip = (c) => (2 * Math.PI * CLOCK.tip * radius * clockSpeed(c, radius)) / c;
+    const limit = 2 * Math.PI * CLOCK.tip * radius / Math.sqrt(0.75); // where the tip needs twice its usual momentum
+    for (const c of [limit * 1.001, 20, 299792458]) assert.equal(clockSpeed(c, radius), 1);
+    let last = tip(limit);
+    for (let c = limit * 0.99; c >= 1; c *= 0.95) {
+      assert.ok(clockSpeed(c, radius) < 1 && tip(c) > last && tip(c) < 1);
+      last = tip(c);
+    }
+  }
+});
+
+test('a clock at rest and a moving one differ by time dilation alone while both keep time', () => {
+  const movers = new Movers();
+  const carousel = movers.motions.find((m) => m.kind === TURN_Y && m.clockArm);
+  for (let i = 0; i < 1000; i++) movers.update(0.01, 12);
+  const beta = (carousel.rate * carousel.clockArm) / 12;
+  assert.ok(Math.abs(movers.turns.tower - 10) < 1e-9);
+  assert.ok(Math.abs(carousel.turns / movers.turns.tower - Math.sqrt(1 - beta * beta)) < 1e-9);
 });
 
 test('meshes contain only finite numbers', () => {

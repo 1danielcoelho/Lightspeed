@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { formatFraction, formatSpeed } from './format.js';
 import { BOUNCE, TRAM_RANGE, clockSpeed } from './movers.js';
+import { CLOCK } from './village.js';
 import {
   SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
   worldVertex,
@@ -35,10 +36,10 @@ export class View {
       uGamma: { value: 1 },
       uDelay: { value: true },
       uContraction: { value: true },
-      uClock: { value: new THREE.Vector3() },
+      uClock: { value: [new THREE.Vector4(), new THREE.Vector4()] },
       uPivot: { value: motions.map((m) => new THREE.Vector4(...m.pivot, m.kind)) },
       uPhase: { value: motions.map(() => new THREE.Vector4()) },
-      uMotionClock: { value: motions.map(() => new THREE.Vector3()) },
+      uMotionClock: { value: motions.map(() => new THREE.Vector4()) },
       uSign: { value: createSign() },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
@@ -171,10 +172,13 @@ export class View {
     uniforms.uExposure.value = 2 ** stops;
 
     // Clocks wrap after 12 turns. Small numbers keep the fast hand precise.
+    // The last number is the speed of the red hand at the edge of the dial, in units of c.
     const { turns } = this.movers;
-    const reading = (t) => ((t % 12) + 12) % 12;
-    const turnsPerMetre = clockSpeed(c) / c;
-    uniforms.uClock.value.set(reading(turns), turnsPerMetre, 0);
+    const edge = (radius) => (2 * Math.PI * radius * clockSpeed(c, radius)) / c;
+    ['central', 'tower'].forEach((size, i) => {
+      uniforms.uClock.value[i].set(turns[size] % 12, clockSpeed(c, CLOCK[size]) / c, 0, edge(CLOCK[size]));
+    });
+    const turnsPerMetre = clockSpeed(c, CLOCK.moving) / c;
     this.movers.motions.forEach((m, i) => {
       // Light delay shows past trips of a tram; without it, the camera's "now" may be ahead
       const trip = Math.sign(m.speed) * (m.lap - (delay ? 0 : 1)) * 2 * TRAM_RANGE;
@@ -183,7 +187,7 @@ export class View {
       uniforms.uPhase.value[i].set(phase, m.kind === BOUNCE ? m.height : m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
       // What is simultaneous on board isn't in the village: there, the front of a dial lags
       const skew = effects.dilation ? ((m.rate * m.clockArm) / c) * turnsPerMetre : 0;
-      uniforms.uMotionClock.value[i].set(reading(turns - m.lag), m.clockRate * turnsPerMetre, skew);
+      uniforms.uMotionClock.value[i].set(m.turns % 12, m.clockRate * turnsPerMetre, skew, edge(CLOCK.moving));
     });
     const tram = Math.abs(this.movers.motions[0].rate);
     this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);

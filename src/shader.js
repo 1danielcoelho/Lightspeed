@@ -83,15 +83,14 @@ out vec3 vVelocity; // in units of c
 out vec2 vUv;
 out float vDelay;
 flat out int vMaterial;
-flat out float vHalfWidth;
 flat out int vMotion; // -1 for the static village
 flat out int vSlides;
 // In turns of the red hand: reading now, change per metre of delay, change per metre forward
-// along the moving object
-flat out vec3 vClock;
+// along the moving object. Then the speed of that hand at the edge of the dial, in units of c.
+flat out vec4 vClock;
 flat out vec3 vBounce; // uPhase of a bouncing object, all 0 for anything else
 
-uniform vec3 uClock;
+uniform vec4 uClock[2]; // central tower, other towers
 
 #ifdef MOVING
 in float motion;
@@ -99,7 +98,7 @@ in vec2 swing;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
 // phase now, limb swings per turn or height of bounce, phase per metre of delay, 1/gamma
 uniform vec4 uPhase[${motionCount}];
-uniform vec3 uMotionClock[${motionCount}];
+uniform vec4 uMotionClock[${motionCount}];
 
 vec3 flatten(vec3 p) {
 #ifdef SHADOW
@@ -216,7 +215,7 @@ void main() {
   vDelay = uDelay ? length(offset) : uContraction ? -dot(uBeta, offset) : 0.0;
   vMotion = -1;
   vSlides = 0;
-  vClock = uClock;
+  vClock = uClock[halfWidth > ${(CLOCK.central + CLOCK.tower) / 2} ? 0 : 1];
   vBounce = vec3(0.0);
   vVelocity = vec3(0.0);
 #endif
@@ -224,7 +223,6 @@ void main() {
   vBody = position;
   vNormal = n;
   vUv = uv;
-  vHalfWidth = halfWidth;
   vMaterial = int(material + 0.5);
   // The camera only ever turns in its own frame, after the relativistic part
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * toCamera(p - cameraPosition), 1.0);
@@ -318,11 +316,16 @@ float sunVisibility(vec3 p, vec3 n) {
   return outside ? 1.0 : visible;
 }
 
-float hand(vec2 p, float turns, float len, float halfWidth, float aa) {
+// Moving sideways makes a hand narrower. squash is by how much at p.
+float hand(vec2 p, float turns, float len, float halfWidth, float squash, float aa) {
   float angle = TAU * turns;
   vec2 direction = vec2(sin(angle), cos(angle));
-  float along = clamp(dot(p, direction), -0.12, len);
-  return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, length(p - direction * along));
+  float along = dot(p, direction);
+  vec2 offset = vec2(along - clamp(along, -0.12, len), dot(p, vec2(direction.y, -direction.x)));
+  float distance = length(offset / vec2(1.0, squash));
+  // Share of the pixel that is covered, also right if the hand is thinner than a pixel
+  aa *= max(1.0, length(offset / vec2(1.0, squash * squash)) / max(distance, 1e-6));
+  return clamp((min(distance + aa, halfWidth) - max(distance - aa, -halfWidth)) / (2.0 * aa), 0.0, 1.0);
 }
 
 // How the pixel's light changes if it comes from a hand that turns on the dial, which may
@@ -335,18 +338,22 @@ struct Dial {
   float spin; // speed of the red hand in units of c, at the edge of the dial
 };
 
-vec3 handLook(int material, vec2 p, Dial dial, float slower) {
+// Paints a hand over the color so far. It turns this many times slower than the red hand.
+vec3 addHand(vec3 color, int material, vec2 p, float turns, float len, float halfWidth, float slower, Dial dial, float aa) {
   vec2 w = dial.spin / slower * vec2(p.y, -p.x);
-  float D = sqrt(max(1.0 - dot(w, w), 1e-6)) / (1.0 + dot(w.x * dial.right + w.y * dial.up, dial.d));
+  w *= min(1.0, 0.9999 / max(length(w), 1e-6)); // only past the tip
+  float shrink = sqrt(1.0 - dot(w, w));
+  float cover = hand(p, turns / slower, len, halfWidth, uContraction ? shrink : 1.0, aa);
   float gain = gGain;
-  setDoppler(dial.D * D);
-  vec3 color = look(material) * (gGain / gain); // display() applies the dial's gain
+  setDoppler(dial.D * shrink / (1.0 + dot(w.x * dial.right + w.y * dial.up, dial.d)));
+  vec3 paint = look(material) * (gGain / gain); // display() applies the dial's gain
   setDoppler(dial.D);
-  return color;
+  return mix(color, paint, cover);
 }
 
 // A fast clock, so that differences in rate are easy to see: the long red hand goes around once
-// per second if light is fast enough, and the short black one moves on by one mark each time.
+// per second while its motor can keep up, and the short black one is geared to move on by one
+// mark each time.
 // Every pixel shows the time its light left, which is how a flat, solid hand would look.
 vec3 clockColor(vec2 p, float turns, Dial dial) {
   float aa = max(fwidth(p.x), fwidth(p.y));
@@ -355,8 +362,8 @@ vec3 clockColor(vec2 p, float turns, Dial dial) {
   float tick = abs(fract(atan(p.x, p.y) / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * r;
   ink = max(ink, (1.0 - smoothstep(0.03 - aa, 0.03 + aa, tick)) * step(0.72, r));
   vec3 color = mix(look(M_CLOCKFACE), look(M_BLACKPAINT), ink);
-  color = mix(color, handLook(M_BLACKPAINT, p, dial, 12.0), hand(p, fract(turns / 12.0), 0.48, 0.06, aa));
-  color = mix(color, handLook(M_REDPAINT, p, dial, 1.0), hand(p, fract(turns), ${CLOCK.hand}, 0.035, aa));
+  color = addHand(color, M_BLACKPAINT, p, turns, 0.48, 0.06, 12.0, dial, aa);
+  color = addHand(color, M_REDPAINT, p, turns, ${CLOCK.hand}, ${CLOCK.halfWidth}, 1.0, dial, aa);
   return r > 0.95 ? look(M_STONE) : color; // a round dial on a square of stone
 }
 
@@ -388,7 +395,6 @@ ${shading}
 #ifdef CHECK
 uniform int uCheck; // 1: surface position, 2: Doppler factor
 #endif
-uniform vec3 uClock;
 in vec3 vWorld;
 in vec3 vBody;
 in vec3 vNormal;
@@ -396,10 +402,9 @@ in vec3 vVelocity;
 in vec2 vUv;
 in float vDelay;
 flat in int vMaterial;
-flat in float vHalfWidth;
 flat in int vMotion;
 flat in int vSlides;
-flat in vec3 vClock;
+flat in vec4 vClock;
 flat in vec3 vBounce;
 
 // A bounce flips the velocity at once. Blending it between vertices would show a ring that
@@ -438,7 +443,7 @@ void main() {
     float g = 1.0 / sqrt(max(1.0 - dot(u, u), 1e-6));
     vec3 seen = normalize(d + (g * g / (g + 1.0) * dot(u, d) + g) * u);
     vec3 up = vec3(0.0, 1.0, 0.0);
-    Dial dial = Dial(D, seen, normalize(cross(up, vNormal)), up, TAU * uClock.y * vHalfWidth);
+    Dial dial = Dial(D, seen, normalize(cross(up, vNormal)), up, vClock.w);
     color = clockColor(vUv, vClock.x - vDelay * vClock.y - forward * vClock.z, dial);
   }
   if (vMaterial == M_SIGN) {

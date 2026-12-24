@@ -95,7 +95,11 @@ The clock you *see* doesn't simply run slow. Run towards a tower and its hands s
 
 The clocks are not ordinary ones, because a real second hand is too slow to compare rates by eye. The long red hand goes around once per second, and the short black one makes one mark per turn of the red hand.
 
-The hands are solid objects like everything else, so they can't outrun light. Below c = 9.5 m/s all clocks turn slower together, so that the tip of the longest hand stays at 0.9c.
+The hands are solid and unbreakable, so they can't outrun light. A regulator holds the red hand at one turn per second for as long as the motor can keep up. The motor has a fixed strength: it can give the tip twice the momentum it normally needs, as `gamma * v`. Near light speed more momentum hardly adds speed, so with slow light the hand falls behind, and its tip creeps towards c without reaching it (0.998c on the central tower at c = 1 m/s). The clock then fails as a clock. Time does not slow down.
+
+Each clock fails at its own point, because a longer hand has a faster tip: below c = 10.3 m/s for the central tower, 7.4 m/s for the other towers, and 3.8 m/s for the trams and the carousel. So clocks of different sizes disagree at low c even when nothing moves. Comparing them shows time dilation alone only above 10.3 m/s, or between clocks of the same size.
+
+The hands also get narrower towards the tip, by length contraction across their width. Unlike a whole spinning wheel, a thin hand is free to do that. Real materials would bend and break long before any of this.
 
 With slow light the red hand bends, because the light from its different parts left at different times. The hands have no geometry of their own. Each pixel of a dial works out where the hands were when its light left, which for a flat hand on the dial gives the exact picture, including the hand's own Doppler shift and beaming.
 
