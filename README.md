@@ -4,6 +4,7 @@ Walk around a small village where you choose the speed of light. See [PLAN.md](P
 
 - Run: `npm start`, then open <http://localhost:8000>. There is no build step and nothing to install.
 - Test: `npm test`
+- Check the picture against a reference ray tracer: `npm run compare` (needs Chrome and a GPU)
 - Deploy: push to `main`. The workflow publishes to <https://1danielcoelho.github.io/Lightspeed/>.
 
 `vendor/three.min.js` is three.js 0.188.0, made from the npm package with

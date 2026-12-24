@@ -13,7 +13,7 @@ test('every source file parses', () => {
 
 test('shader sources are complete', async () => {
   const shader = await import('../src/shader.js');
-  for (const source of [shader.worldVertex(3), shader.worldFragment, shader.skyFragment]) {
+  for (const source of [shader.worldVertex(3), shader.worldFragment, shader.backgroundFragment]) {
     assert.match(source, /void main\(\)/);
     assert.doesNotMatch(source, /undefined|NaN|\[object/);
   }

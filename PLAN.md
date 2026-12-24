@@ -87,14 +87,14 @@ The clock you *see* doesn't simply run slow. Run towards a tower and its hands s
 - **A clock on the carousel rim** next to a fixed one. It falls further behind every lap, even while you stand still.
 - **Identical towers at different distances.** With slow light, the far ones visibly show an earlier time.
 
-The long hand turns every 10 s and the short one every 100 s, so differences show quickly.
+All clocks start at your local time and run at normal speed, so you know what a second should look like.
 
 ### Moving objects
 
 All motion is an explicit function of time, so the shader can evaluate any past position without storing history:
 
 - **Straight lines** (tram): closed-form solution.
-- **Circles and rotation** (windmill, carousel, villagers): numerical solve. Plain Newton iteration diverges for fast rotation. Four bisection steps then three Newton steps stayed accurate to well under a micrometre in double precision at 0.95c. Shader precision still needs checking.
+- **Circles and rotation** (windmill, carousel, villagers): numerical solve. Plain Newton iteration diverges for fast rotation. Five bisection steps and four of the Illinois method stay within 4 mm on the real meshes at c = 1 m/s.
 
 ### Approximations we accept
 
@@ -115,7 +115,7 @@ A village square about 60 m across, with each piece there to show something:
 - **Hills with pines** beyond the player's reach, for a horizon.
 - **Sky** drawn per pixel, so it gets aberration, Doppler and beaming with no mesh.
 
-Budget: under about 150k triangles. Buildings get edges of at most 0.5 m. The ground is a disc of rings centred on the player, dense near the feet. three.js frustum culling is switched off, because it would use the undistorted positions.
+Budget: under about 150k triangles. Buildings get edges of at most 0.5 m, towers and villagers 0.25 m. The flat ground has no mesh: it's computed per pixel together with the sky, which is exact at any speed. three.js frustum culling is switched off, because it would use the undistorted positions.
 
 ## 4. Movement and controls
 
@@ -158,7 +158,11 @@ The demo moves vertices. The reference works the opposite way round, so the two 
    - at `D` = 1 the image matches the ordinary renderer
 4. **Side by side** with published relativistic renders and MIT's OpenRelativity, by eye only.
 
-The unit tests run on every deploy. The image comparison runs locally, since it needs a GPU.
+The unit tests run on every deploy. The image comparison (`npm run compare`) runs locally, since it needs a GPU. Instead of colours it compares which point of which object each pixel sees, so errors come out in pixels.
+
+Results at 400 x 225: every case up to 0.89c, standing or moving, is within half a pixel for 99 % of the image. At 0.995c looking forward most of the image is exact, with small errors at the sides. At 0.995c looking backward the shapes agree but about a third of the image is off by over a pixel, because flat triangles stand in for strongly magnified curves.
+
+Not covered: shadows of moving things, and moving objects with contraction switched off.
 
 This checks the physics of the image. The accuracy of the colours still depends on the material curves, and the accepted approximations above are outside its scope.
 
@@ -181,20 +185,20 @@ src/
   view.js          three.js setup, shadow bake, drawing
   shader.js        vertex and fragment code
   ui.js            HUD and options
-  relativity.js    (phase 2) maths in JS, mirrored by the shader and used by the tests
   spectrum.js      (phase 3) material spectra and lookup texture
   audio.js         (phase 5)
-test/              Node tests, plus the reference ray tracer from phase 2
+test/              Node tests
+  reference/       reference ray tracer and image comparison
 ```
 
 ## 7. Phases
 
 Each phase ends with something that runs.
 
-1. **Walkable village.** Built. Page, scene, desktop controls, collisions, HUD, crosshair, deploy workflow, landscape, shadows, and the moving objects from phase 4 without relativity. *Remaining:* first publish.
-2. **Static distortion.** Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
+1. **Walkable village.** Built and published. Page, scene, desktop controls, collisions, HUD, crosshair, deploy workflow, landscape, shadows, and the moving objects from phase 4 without relativity.
+2. **Static distortion.** Built. Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
 3. **Colour.** Material spectra, lookup texture, beaming, tone mapping, exposure. *Done when:* colours match the reference's full spectral integration and the view stays readable at 0.9c.
-4. **Relativistic motion.** Light delay and contraction for everything that moves, moving clocks, time dilation, your own watch. *Done when:* they match the reference and nothing jitters near c.
+4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation, your own watch. *Done when:* they match the reference and nothing jitters near c.
 5. **Mobile and polish.** Touch controls, sound, performance pass on a real phone.
 6. **Blog post,** with screenshots of the finished thing.
 

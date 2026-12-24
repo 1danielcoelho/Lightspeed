@@ -10,7 +10,7 @@ const cToSlider = (c) => Math.sqrt(Math.log(c) / Math.log(REAL_C));
 
 export class UI {
   constructor(onChange) {
-    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true };
+    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true, effects: {} };
     this.onChange = onChange;
 
     $('c').value = cToSlider(this.settings.c);
@@ -27,6 +27,9 @@ export class UI {
     this.settings.fov = $('fov').valueAsNumber;
     this.settings.sensitivity = $('sensitivity').valueAsNumber;
     this.settings.crosshair = $('crosshair-toggle').checked;
+    for (const name of ['contraction', 'delay', 'dilation']) {
+      this.settings.effects[name] = $(name).checked;
+    }
     $('c-value').textContent = formatSpeed(this.settings.c);
     $('fov-value').textContent = `${this.settings.fov}°`;
     $('sensitivity-value').textContent = this.settings.sensitivity.toFixed(1);
@@ -40,11 +43,15 @@ export class UI {
     this.read();
   }
 
-  updateHud(speed, gamma) {
+  updateHud(speed, gamma, watch, time) {
     const { c } = this.settings;
     $('speed').textContent = `${speed.toFixed(1)} m/s`;
     $('fraction').textContent = formatFraction(speed / c);
     $('gamma').textContent = gamma.toFixed(2);
+    $('watch').textContent = formatTime(watch);
+    $('village').textContent = formatTime(time);
+    const lost = time - watch;
+    $('lost').textContent = lost < 0.05 ? '' : `Your watch is ${formatDuration(lost)} behind`;
   }
 }
 
@@ -54,8 +61,18 @@ function formatSpeed(v) {
   return `${Math.round(v / 1000).toLocaleString('en')} km/s`;
 }
 
+function formatTime(seconds) {
+  const s = Math.floor(seconds) % 86400;
+  return [s / 3600, (s / 60) % 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':');
+}
+
+function formatDuration(seconds) {
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  return `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
+}
+
 function formatFraction(beta) {
-  if (beta > 0 && beta < 0.001) return '<0.1% of c';
-  // Round down, so the display never claims 100%
-  return `${(Math.floor(beta * 1000) / 10).toFixed(1)}% of c`;
+  // Round down, so the display never claims 1.00c, and show more digits when it gets close
+  const scale = beta < 0.99 ? 100 : 10000;
+  return `${(Math.floor(beta * scale) / scale).toFixed(beta < 0.99 ? 2 : 4)}c`;
 }

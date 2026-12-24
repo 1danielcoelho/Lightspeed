@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Reference comparison</title>
+<script type="importmap">
+  { "imports": { "three": "../../vendor/three.min.js" } }
+</script>
+<canvas id="view"></canvas>
+<script type="module">
+  // Renders a case with the real shaders, but outputs what each pixel sees instead of its colour
+  import * as THREE from 'three';
+  import { View } from '../../src/view.js';
+  import { buildVillage } from '../../src/village.js';
+  import { CASES, FOV, HEIGHT, WIDTH, setUp } from './cases.js';
+
+  const target = new THREE.WebGLRenderTarget(WIDTH, HEIGHT, {
+    type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+  });
+  let view = null;
+  window.capture = (name) => {
+    const { movers, player, c, effects } = setUp(CASES[name]);
+    view ??= new View(document.getElementById('view'), buildVillage(), movers, true);
+    view.movers = movers; // same objects every time, only their state differs
+    view.camera.aspect = WIDTH / HEIGHT;
+    view.camera.fov = (Math.atan((Math.tan((FOV * Math.PI) / 360) * HEIGHT) / WIDTH) * 360) / Math.PI;
+    view.camera.updateProjectionMatrix();
+    view.renderer.setRenderTarget(target);
+    view.draw(player, 0, c, effects);
+    const pixels = new Float32Array(WIDTH * HEIGHT * 4);
+    view.renderer.readRenderTargetPixels(target, 0, 0, WIDTH, HEIGHT, pixels);
+    let text = '';
+    const bytes = new Uint8Array(pixels.buffer);
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(text);
+  };
+</script>

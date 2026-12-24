@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "python -m http.server 8000",
-    "test": "node --test"
+    "test": "node --test \"test/*.test.js\"",
+    "compare": "node test/reference/compare.js"
   }
 }

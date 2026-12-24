@@ -1,5 +1,5 @@
 // Everything that moves. Each motion is an explicit function of a single phase, evaluated in
-// the vertex shader. That lets phase 4 ask where any vertex was at any earlier moment.
+// the vertex shader. That is how the shader can ask where any vertex was when its light left.
 
 import { MeshBuilder } from './mesh.js';
 import { CAROUSEL, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
@@ -10,17 +10,25 @@ export const TURN_Z = 2;
 
 const TAU = 2 * Math.PI;
 const TRAM_LENGTH = 10;
-const TRAM_RANGE = (TRAM.shedStart + TRAM.shedEnd) / 2 + 0.3; // fully behind the curtains
+export const TRAM_RANGE = TRAM.curtain + TRAM_LENGTH / 2 + 1; // fully behind the curtains
 
 export class Movers {
   constructor() {
     this.mesh = new MeshBuilder();
-    // {kind, pivot, speed, radius, strides, phase, reach}. `speed` in m/s is measured at
-    // `radius`; `reach` is how far the object's fastest point moves per unit of phase.
+    // kind, pivot, phase
+    // speed, radius: intended speed in m/s, measured at this radius
+    // strides: limb swings per turn
+    // reach: how far the object's fastest point moves per unit of phase
+    // clockArm: how far its clock, if any, moves per unit of phase
+    // rate: current phase per second of village time
+    // lag: how far its clock has fallen behind the village's, s
+    // lap: trams only, see addTram
     this.motions = [];
 
-    this.addTram(TRAM.tracks[0], 1, M.redPaint, -20);
-    this.addTram(TRAM.tracks[1], -1, M.yellowPaint, 25);
+    for (const lap of [0, 1, 2]) {
+      this.addTram(TRAM.tracks[0], 1, M.redPaint, -20, lap);
+      this.addTram(TRAM.tracks[1], -1, M.yellowPaint, 25, lap);
+    }
     this.addWindmill(WINDMILL);
     this.addCarousel(CAROUSEL);
 
@@ -54,11 +62,14 @@ export class Movers {
   }
 
   /** Advance every motion by `dt` seconds of village time. */
-  update(dt, c) {
+  update(dt, c, dilation = true) {
     for (const motion of this.motions) {
       // Cap the fastest point (a sail tip, a swinging foot) below c, and the rest follows
       const fastest = (motion.speed / motion.radius) * motion.reach;
-      motion.phase += (fastest / Math.sqrt(1 + (fastest / c) ** 2) / motion.reach) * dt;
+      motion.rate = fastest / Math.sqrt(1 + (fastest / c) ** 2) / motion.reach;
+      motion.phase += motion.rate * dt;
+      motion.clockRate = dilation ? Math.sqrt(1 - ((motion.rate * motion.clockArm) / c) ** 2) : 1;
+      motion.lag += (1 - motion.clockRate) * dt;
       const range = motion.kind === SLIDE_X ? TRAM_RANGE : TAU / 2;
       if (motion.phase > range) motion.phase -= 2 * range;
       if (motion.phase < -range) motion.phase += 2 * range;
@@ -67,11 +78,18 @@ export class Movers {
 
   begin(motion) {
     this.mesh.motion = this.motions.length;
-    this.motions.push({ strides: 0, radius: 1, phase: 0, reach: 0, ...motion });
+    this.motions.push({
+      strides: 0, radius: 1, phase: 0, reach: 0, clockArm: 0, rate: 0, lag: 0, lap: null, ...motion,
+    });
   }
 
-  addTram(z, direction, paint, phase) {
-    this.begin({ kind: SLIDE_X, pivot: [0, 0, z], speed: 12 * direction, phase });
+  /**
+   * With slow light you can still see a tram's previous trip after it has started the next one.
+   * So each tram is drawn three times, one trip apart, and the shader hides whatever is
+   * outside the street.
+   */
+  addTram(z, direction, paint, phase, lap) {
+    this.begin({ kind: SLIDE_X, pivot: [0, 0, z], speed: 12 * direction, phase, lap, clockArm: 1 });
     const [mesh, half, side] = [this.mesh, TRAM_LENGTH / 2, 1.1];
     mesh.box([-half + 0.3, 0.12, -0.9], [half - 0.3, 0.5, 0.9], M.blackPaint, M.blackPaint, false);
     const wall = (column, row, columns) => {
@@ -109,7 +127,7 @@ export class Movers {
   }
 
   addCarousel({ x, z, radius }) {
-    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 2.5, radius });
+    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 2.5, radius, clockArm: radius - 0.13 });
     const mesh = this.mesh;
     mesh.lathe(0, 0, [[radius, 0.22], [radius, 0.32], [0, 0.32]], 24, M.wood);
     mesh.lathe(0, 0, [[0.35, 0.32], [0.35, 3.1]], 10, M.yellowPaint);
@@ -152,6 +170,7 @@ export class Movers {
     const strides = Math.round((TAU * radius) / strideLength); // whole number, so the loop is seamless
     this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 1.3 * direction, radius, strides, phase });
     const mesh = this.mesh;
+    mesh.detail = 2; // people get close, and each side is only one cell
     // Positive turns move towards -z, so that is where a clockwise walker faces
     mesh.transform = ([px, py, pz]) => [radius + px * direction, py, pz * direction];
     const part = (min, max, material) => mesh.box(min, max, material, material, false);
@@ -167,6 +186,7 @@ export class Movers {
     part([-0.22, hip, -0.12], [0.22, 1.45, 0.12], shirt);
     part([-0.12, 1.48, -0.13], [0.12, 1.76, 0.12], M.skin);
     part([-0.13, 1.7, -0.11], [0.13, 1.8, 0.14], M.wood); // hair
+    mesh.detail = 1;
     mesh.transform = (point) => point;
   }
 }

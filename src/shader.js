@@ -1,7 +1,7 @@
-// All GLSL lives here. Both programs work in linear light and convert to sRGB at the end.
+// All GLSL lives here. Colours are linear until toDisplay().
 
 import { SLIDE_X, TURN_Y } from './movers.js';
-import { FLAT_RADIUS, MATERIALS, MATERIAL_ID } from './village.js';
+import { FLAT_RADIUS, MATERIALS, MATERIAL_ID, TRAM } from './village.js';
 
 // Direction towards the sun, not normalized
 export const SUN_DIRECTION = [0.62, 0.75, 0.42];
@@ -16,45 +16,101 @@ precision highp int;
 precision highp sampler2DShadow;
 
 const vec3 SUN_DIRECTION = normalize(vec3(${SUN_DIRECTION.join(', ')}));
-const vec3 SUN = vec3(1.0, 0.95, 0.86);
-const vec3 SKY = vec3(0.30, 0.38, 0.50);
+`;
 
-vec3 toDisplay(vec3 linear) {
-  vec3 x = clamp(linear, 0.0, 1.0);
-  return mix(12.92 * x, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, x));
+// How a moving camera sees the village. Offsets are relative to the camera, in metres, and
+// time is measured in metres of light travel, so c never appears here.
+//
+// A delay s means "s metres of light travel ago". With both effects on this is a Lorentz
+// transform of the event on the camera's past light cone. The other cases are for teaching:
+//   contraction only: what exists "now" in the camera's frame, ignoring how light gets to us
+//   delay only:       light delay as Newton would have it, with nothing contracted
+const relativity = /* glsl */ `
+uniform vec3 uBeta; // camera velocity / c
+uniform float uGamma;
+uniform bool uDelay;
+uniform bool uContraction;
+
+// Village offset of an event to where it appears. Only the direction matters on screen, so the
+// length is kept as it was, which leaves the depth buffer with well-behaved village distances.
+vec3 toCamera(vec3 r) {
+  float along = dot(uBeta, r);
+  float stretch = uGamma * uGamma / (uGamma + 1.0) * along;
+  vec3 q = r;
+  if (uDelay && uContraction) {
+    q += (stretch + uGamma * length(r)) * uBeta;
+  } else if (uContraction) {
+    q += (stretch - uGamma * along) * uBeta;
+  } else if (uDelay) {
+    // Solves |r + R beta| = R, written so that neither sign of along loses precision
+    float root = sqrt(along * along + dot(r, r) / (uGamma * uGamma));
+    float R = along > 0.0 ? uGamma * uGamma * (along + root) : dot(r, r) / (root - along);
+    q += R * uBeta;
+  }
+  return q * (length(r) / max(length(q), 1e-9));
+}
+
+// The inverse, for a view direction
+vec3 toVillage(vec3 d) {
+  float stretch = uGamma * uGamma / (uGamma + 1.0) * dot(uBeta, d);
+  if (uDelay && uContraction) d += (stretch - uGamma) * uBeta;
+  else if (uContraction) d += stretch * uBeta;
+  else if (uDelay) d -= uBeta;
+  return normalize(d);
 }
 `;
 
-// Variants: MOVING applies a motion to each vertex, SHADOW flattens the result onto the ground
+// Variants: MOVING applies a motion to each vertex, SHADOW flattens the result onto the
+// ground, and CHECK outputs raw positions for the comparison with the reference renderer.
 export const worldVertex = (motionCount) => /* glsl */ `
 ${common}
+${relativity}
 in float material;
-out vec3 vWorld;
+out vec3 vWorld; // in the village, when the light left
+out vec3 vBody; // same, before any motion
 out vec3 vNormal;
 out vec2 vUv;
+out float vDelay;
 flat out int vMaterial;
+flat out int vMotion; // -1 for the static village
+flat out int vSlides;
+flat out vec2 vClock; // reading now, seconds per metre of delay
+
+uniform vec2 uClock;
 
 #ifdef MOVING
 in float motion;
 in vec2 swing;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
-uniform vec2 uPhase[${motionCount}]; // phase, limb swings per turn
+uniform vec4 uPhase[${motionCount}]; // phase now, limb swings per turn, phase per metre of delay, 1/gamma
+uniform vec2 uMotionClock[${motionCount}];
 
-void move(inout vec3 p, inout vec3 n) {
-  int i = int(motion + 0.5);
-  float phase = uPhase[i].x;
+vec3 flatten(vec3 p) {
+#ifdef SHADOW
+  p -= SUN_DIRECTION * (p.y / SUN_DIRECTION.y);
+  p.y = 0.012; // just above the ground
+#endif
+  return p;
+}
+
+mat2 rotation(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
+
+// Where this vertex was in the village, a given delay ago
+vec3 place(int i, float delay, inout vec3 n) {
+  vec3 p = position;
+  float phase = uPhase[i].x - uPhase[i].z * delay;
   int kind = int(uPivot[i].w + 0.5);
 
   if (swing.x != 0.0) {
-    float a = swing.x * sin(phase * uPhase[i].y);
-    mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
+    mat2 turn = rotation(swing.x * sin(phase * uPhase[i].y));
     p.yz = turn * (p.yz - vec2(swing.y, 0.0)) + vec2(swing.y, 0.0);
     n.yz = turn * n.yz;
   }
   if (kind == ${SLIDE_X}) {
+    if (uContraction) p.x *= uPhase[i].w;
     p.x += phase;
   } else {
-    mat2 turn = mat2(cos(phase), sin(phase), -sin(phase), cos(phase));
+    mat2 turn = rotation(phase);
     if (kind == ${TURN_Y}) {
       p.zx = turn * p.zx;
       n.zx = turn * n.zx;
@@ -63,42 +119,96 @@ void move(inout vec3 p, inout vec3 n) {
       n.xy = turn * n.xy;
     }
   }
-  p += uPivot[i].xyz;
+  return flatten(p + uPivot[i].xyz);
+}
+
+vec3 place(int i, float delay) {
+  vec3 ignored = vec3(0.0);
+  return place(i, delay, ignored);
+}
+
+// Positive if the light (or the camera's "now") reaches the vertex at an even larger delay
+float mismatch(int i, float delay) {
+  vec3 r = place(i, delay) - cameraPosition;
+  return (uDelay ? length(r) : -dot(uBeta, r)) - delay;
+}
+
+float findDelay(int i) {
+  if (!uDelay && !uContraction) return 0.0;
+
+  if (int(uPivot[i].w + 0.5) == ${SLIDE_X}) {
+    // Constant velocity has an exact solution
+    vec3 r = place(i, 0.0) - cameraPosition;
+    float u = uPhase[i].z;
+    float rest = uPhase[i].w * uPhase[i].w; // 1 - u²
+    if (!uDelay) return -dot(uBeta, r) / (1.0 - u * uBeta.x);
+    return (sqrt(u * u * r.x * r.x + rest * dot(r, r)) - u * r.x) / rest;
+  }
+
+  // Anything turning stays within an arm's length of its pivot, which brackets the solution.
+  // Plain Newton iteration can diverge here, hence bisection and then the Illinois method.
+  vec3 centre = flatten(uPivot[i].xyz) - cameraPosition;
+  float middle = uDelay ? length(centre) : -dot(uBeta, centre);
+  float arm = (length(position) + (swing.x != 0.0 ? 0.4 : 0.0));
+#ifdef SHADOW
+  arm *= 1.5;
+#endif
+  float low = middle - arm;
+  float high = middle + arm;
+  for (int k = 0; k < 5; k++) {
+    float delay = 0.5 * (low + high);
+    if (mismatch(i, delay) > 0.0) low = delay; else high = delay;
+  }
+  float atLow = mismatch(i, low);
+  float atHigh = mismatch(i, high);
+  for (int k = 0; k < 4; k++) {
+    if (atLow - atHigh < 1e-6) break;
+    float delay = (high * atLow - low * atHigh) / (atLow - atHigh);
+    float value = mismatch(i, delay);
+    if (value > 0.0) { low = delay; atLow = value; atHigh *= 0.5; }
+    else { high = delay; atHigh = value; atLow *= 0.5; }
+  }
+  return atLow - atHigh < 1e-6 ? low : (high * atLow - low * atHigh) / (atLow - atHigh);
 }
 #endif
 
 void main() {
-  vec3 p = position;
   vec3 n = normal;
 #ifdef MOVING
-  move(p, n);
+  int i = int(motion + 0.5);
+  vDelay = findDelay(i);
+  vec3 p = place(i, vDelay, n);
+  vMotion = i;
+  vSlides = int(uPivot[i].w + 0.5) == ${SLIDE_X} ? 1 : 0;
+  vClock = uMotionClock[i];
+#else
+  vec3 p = position;
+  vec3 offset = p - cameraPosition;
+  vDelay = uDelay ? length(offset) : uContraction ? -dot(uBeta, offset) : 0.0;
+  vMotion = -1;
+  vSlides = 0;
+  vClock = uClock;
 #endif
-#ifdef SHADOW
-  p -= SUN_DIRECTION * (p.y / SUN_DIRECTION.y);
-  p.y = 0.012; // just above the ground
-#endif
-  vec4 world = modelMatrix * vec4(p, 1.0);
-  vWorld = world.xyz;
+  vWorld = p;
+  vBody = position;
   vNormal = n;
   vUv = uv;
   vMaterial = int(material + 0.5);
-  gl_Position = projectionMatrix * viewMatrix * world;
+  // The camera only ever turns in its own frame, after the relativistic part
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * toCamera(p - cameraPosition), 1.0);
 }
 `;
 
-export const worldFragment = /* glsl */ `
-${common}
+// Colours and light, shared by everything that is drawn
+const shading = /* glsl */ `
 ${defines}
 uniform vec3 uPalette[${MATERIALS.length}];
-uniform float uTime;
 uniform sampler2DShadow uShadowMap; // baked once from the static village
 uniform mat4 uShadowMatrix;
-in vec3 vWorld;
-in vec3 vNormal;
-in vec2 vUv;
-flat in int vMaterial;
 out vec4 outColor;
 
+const vec3 SUN = vec3(1.0, 0.95, 0.86);
+const vec3 SKY = vec3(0.30, 0.38, 0.50);
 const float TAU = 6.28318530718;
 
 // +1/-1 checkerboard that fades to 0 once the squares get smaller than a pixel
@@ -163,31 +273,52 @@ vec3 clockColor(vec2 p, float time) {
   return mix(color, uPalette[M_REDPAINT], hand(p, fract(time / 60.0), 0.78, 0.022, aa));
 }
 
-void main() {
-  vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-#ifdef GROUND
-  if (length(vWorld.xz) > ${FLAT_RADIUS}.0) discard; // the hills take over
-  vec3 reflectance = groundColor(vWorld.xz);
-#else
-  vec3 reflectance = uPalette[vMaterial];
-  if (vMaterial == M_CLOCKFACE) reflectance = clockColor(vUv, uTime);
-  if (vMaterial == M_HILLS) reflectance = hillColor(vWorld);
-#endif
+vec3 lit(vec3 reflectance, vec3 n, float sun) {
+  return reflectance * (SUN * sun + SKY * (0.75 + 0.25 * n.y));
+}
 
-#ifdef SHADOW
-  // A moving shadow is the ground drawn again without the sun
-  n = vec3(0.0, 1.0, 0.0);
-  float sun = 0.0;
-#else
-  float sun = max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n);
-#endif
-  vec3 light = SUN * sun + SKY * (0.75 + 0.25 * n.y);
-  outColor = vec4(toDisplay(reflectance * light), 1.0);
+vec3 toDisplay(vec3 linear) {
+  vec3 x = clamp(linear, 0.0, 1.0);
+  return mix(12.92 * x, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, x));
 }
 `;
 
-// One triangle covering the screen; the colour depends only on the view direction
-export const skyVertex = /* glsl */ `
+export const worldFragment = /* glsl */ `
+${common}
+${shading}
+in vec3 vWorld;
+in vec3 vBody;
+in vec3 vNormal;
+in vec2 vUv;
+in float vDelay;
+flat in int vMaterial;
+flat in int vMotion;
+flat in int vSlides;
+flat in vec2 vClock;
+
+void main() {
+  // Trams exist only between the curtains of their sheds
+  if (vSlides == 1 && abs(vWorld.x) > ${TRAM.curtain}) discard;
+
+#ifdef CHECK
+  outColor = vec4(vBody, float(vMaterial + 100 * (vMotion + 1)));
+#elif defined(SHADOW)
+  // A moving shadow is the ground drawn again without the sun
+  outColor = vec4(toDisplay(lit(groundColor(vWorld.xz), vec3(0.0, 1.0, 0.0), 0.0)), 1.0);
+#else
+  vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 reflectance = uPalette[vMaterial];
+  if (vMaterial == M_CLOCKFACE) reflectance = clockColor(vUv, vClock.x - vDelay * vClock.y);
+  if (vMaterial == M_HILLS) reflectance = hillColor(vWorld);
+  float sun = max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n);
+  outColor = vec4(toDisplay(lit(reflectance, n, sun)), 1.0);
+#endif
+}
+`;
+
+// Sky and flat ground: one triangle covering the screen. Each pixel's view ray is followed
+// back into the village, so this part is exact at any speed and needs no mesh.
+export const backgroundVertex = /* glsl */ `
 out vec3 vDirection;
 
 void main() {
@@ -197,17 +328,29 @@ void main() {
 }
 `;
 
-export const skyFragment = /* glsl */ `
+export const backgroundFragment = /* glsl */ `
 ${common}
+${relativity}
+${shading}
 in vec3 vDirection;
-out vec4 outColor;
 
-void main() {
-  vec3 d = normalize(vDirection);
+vec3 skyColor(vec3 d) {
   vec3 color = mix(vec3(0.62, 0.74, 0.86), vec3(0.10, 0.26, 0.62), pow(max(d.y, 0.0), 0.55));
   float sun = dot(d, SUN_DIRECTION);
-  color += SUN * (smoothstep(0.9994, 0.9997, sun) + 0.25 * pow(max(sun, 0.0), 200.0));
-  outColor = vec4(toDisplay(color), 1.0);
+  return color + SUN * (smoothstep(0.9994, 0.9997, sun) + 0.25 * pow(max(sun, 0.0), 200.0));
+}
+
+void main() {
+  vec3 d = toVillage(normalize(vDirection));
+  vec3 p = cameraPosition - d * (cameraPosition.y / min(d.y, -1e-6));
+  bool ground = d.y < 0.0 && length(p.xz) < ${FLAT_RADIUS}.0; // the hills take over from there
+  vec3 up = vec3(0.0, 1.0, 0.0);
+  vec3 groundLight = lit(groundColor(p.xz), up, SUN_DIRECTION.y * sunVisibility(p, up));
+#ifdef CHECK
+  outColor = ground ? vec4(p, -2.0) : vec4(d, -1.0);
+#else
+  outColor = vec4(toDisplay(ground ? groundLight : skyColor(d)), 1.0);
+#endif
 }
 `;
 

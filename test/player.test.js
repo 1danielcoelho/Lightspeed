@@ -45,6 +45,16 @@ test('jumping leaves the ground and lands again', () => {
   assert.ok(player.grounded);
 });
 
+test('a run leaves your watch behind by a factor gamma, unless dilation is off', () => {
+  const player = new Player([]);
+  player.w = [0, 0, -10];
+  const c = 5;
+  let village = 0;
+  for (let i = 0; i < 300; i++) village += player.update(1 / 60, sprint, c);
+  assert.ok(Math.abs(village / 5 - Math.hypot(1, SPRINT / c)) < 0.01);
+  assert.ok(Math.abs(player.update(1, sprint, c, false) - 1) < 1e-9);
+});
+
 test('running around the village at random never ends up inside anything', () => {
   const { colliders } = buildVillage();
   let seed = 1;

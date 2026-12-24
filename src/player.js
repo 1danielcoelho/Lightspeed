@@ -40,13 +40,19 @@ export class Player {
     this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - dy));
   }
 
-  /** input: {forward, right} in [-1, 1], plus {sprint, jump} booleans. c in m/s. */
-  update(dt, input, c) {
+  /**
+   * Advance by `dt` seconds of the player's own time and return how much time passed in the
+   * village: gamma times as much, or the same if `dilation` is off.
+   * input: {forward, right} in [-1, 1], plus {sprint, jump} booleans. c in m/s.
+   */
+  update(dt, input, c, dilation = true) {
     const steps = Math.max(1, Math.ceil(dt / MAX_STEP));
-    for (let i = 0; i < steps; i++) this.step(dt / steps, input, c);
+    let villageTime = 0;
+    for (let i = 0; i < steps; i++) villageTime += this.step(dt / steps, input, c, dilation);
+    return villageTime;
   }
 
-  step(dt, input, c) {
+  step(dt, input, c, dilation) {
     const length = Math.hypot(input.forward, input.right);
     const speed = (input.sprint ? SPRINT : WALK) / Math.max(1, length);
     const sin = Math.sin(this.yaw);
@@ -62,13 +68,15 @@ export class Player {
 
     const v = this.velocity(c);
     this.grounded = false;
-    for (const axis of [0, 2, 1]) this.moveAxis(axis, v[axis] * dt);
+    const villageTime = dilation ? dt * this.gamma(c) : dt;
+    for (const axis of [0, 2, 1]) this.moveAxis(axis, v[axis] * villageTime);
 
     const r = Math.hypot(this.position[0], this.position[2]);
     if (r > WORLD_RADIUS) {
       this.position[0] *= WORLD_RADIUS / r;
       this.position[2] *= WORLD_RADIUS / r;
     }
+    return villageTime;
   }
 
   moveAxis(axis, delta) {

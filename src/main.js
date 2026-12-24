@@ -65,17 +65,19 @@ function readInput() {
 // --- Loop --------------------------------------------------------------------------------
 
 const midnight = new Date().setHours(0, 0, 0, 0);
-let time = (Date.now() - midnight) / 1000; // village time, s since local midnight
+let watch = (Date.now() - midnight) / 1000; // the player's own time, s since local midnight
+let time = watch; // what the village clocks show
 let last = performance.now();
 view.renderer.setAnimationLoop(() => {
   const now = performance.now();
   const elapsed = (now - last) / 1000;
   const dt = Math.min(elapsed, 0.1); // nothing leaps ahead after a stall, except the clocks
   last = now;
-  const { c } = ui.settings;
-  time += elapsed;
-  movers.update(dt, c);
-  player.update(dt, readInput(), c);
-  view.draw(player, time);
-  ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c));
+  const { c, effects } = ui.settings;
+  const villageDt = player.update(dt, readInput(), c, effects.dilation);
+  movers.update(villageDt, c, effects.dilation);
+  watch += elapsed;
+  time += elapsed - dt + villageDt;
+  view.draw(player, time, c, effects);
+  ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c), watch, time);
 });

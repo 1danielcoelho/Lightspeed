@@ -1,0 +1,212 @@
+// Reference renderer: slow, simple, and deliberately different from the real one.
+//
+// The page moves vertices to where they appear. This goes the other way: it takes a pixel's
+// view ray in the camera's frame, turns it into a path through the village's space and time
+// with a Lorentz matrix, and follows it until it hits a triangle. There is no subdivision
+// error and no solving for emission times. Lengths are metres, times are metres of light
+// travel, and the camera is at time 0.
+
+import { SLIDE_X, TURN_Y, TRAM_RANGE } from '../../src/movers.js';
+import { FLAT_RADIUS, TRAM } from '../../src/village.js';
+
+const add = (a, b, s = 1) => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const FAR = 1000;
+
+/** Matrix taking (t, x, y, z) from the frame moving with velocity `beta` to the village. */
+export function lorentzMatrix(beta) {
+  const b2 = dot(beta, beta);
+  const g = 1 / Math.sqrt(1 - b2);
+  const m = [[g, g * beta[0], g * beta[1], g * beta[2]]];
+  for (let i = 0; i < 3; i++) {
+    m.push([g * beta[i]]);
+    for (let j = 0; j < 3; j++) {
+      m[i + 1].push((i === j ? 1 : 0) + (b2 > 0 ? ((g - 1) * beta[i] * beta[j]) / b2 : 0));
+    }
+  }
+  return m;
+}
+
+/**
+ * Path seen along camera direction `d`, as {a, b}: the point at distance s is `a * s` away from
+ * the camera, at time `b * s`. With `delay` it is a light ray (b = -1), without it the
+ * camera's "now".
+ */
+export function viewPath(d, matrix, delay = true) {
+  const event = [delay ? -1 : 0, ...d];
+  const [t, ...x] = matrix.map((row) => row.reduce((sum, m, i) => sum + m * event[i], 0));
+  const length = Math.hypot(...x);
+  return { a: x.map((v) => v / length), b: t / length };
+}
+
+/** Triangles in a bounding volume hierarchy. */
+export class Triangles {
+  constructor(positions, indices, materials) {
+    Object.assign(this, { positions, indices, materials });
+    const count = indices.length / 3;
+    const corner = (tri, k) => positions.slice(3 * indices[3 * tri + k], 3 * indices[3 * tri + k] + 3);
+    const boxes = [];
+    this.data = new Float64Array(9 * count); // corner, edge 1, edge 2
+    for (let i = 0; i < count; i++) {
+      const [p, q, r] = [0, 1, 2].map((k) => corner(i, k));
+      this.data.set([...p, ...add(q, p, -1), ...add(r, p, -1)], 9 * i);
+      boxes.push([0, 1, 2].flatMap((k) => [Math.min(p[k], q[k], r[k]), Math.max(p[k], q[k], r[k])]));
+    }
+    const build = (items) => {
+      const box = [0, 1, 2].flatMap((k) => [
+        items.reduce((m, i) => Math.min(m, boxes[i][2 * k]), Infinity) - 1e-7,
+        items.reduce((m, i) => Math.max(m, boxes[i][2 * k + 1]), -Infinity) + 1e-7,
+      ]);
+      if (items.length <= 4) return { box, items };
+      const size = [0, 1, 2].map((k) => box[2 * k + 1] - box[2 * k]);
+      const k = size.indexOf(Math.max(...size));
+      items.sort((i, j) => boxes[i][2 * k] + boxes[i][2 * k + 1] - boxes[j][2 * k] - boxes[j][2 * k + 1]);
+      const half = items.length >> 1;
+      return { box, children: [build(items.slice(0, half)), build(items.slice(half))] };
+    };
+    this.root = build([...Array(count).keys()]);
+    const b = this.root.box;
+    this.centre = [0, 1, 2].map((k) => (b[2 * k] + b[2 * k + 1]) / 2);
+    this.radius = Math.hypot(b[1] - b[0], b[3] - b[2], b[5] - b[4]) / 2;
+  }
+
+  /** First hit of o + d * s for s in [min, max], as {s, material, position} or null. */
+  hit(o, d, min, max) {
+    let best = max;
+    let found = -1;
+    const stack = [this.root];
+    while (stack.length) {
+      const node = stack.pop();
+      let [near, far] = [min, best];
+      for (let k = 0; k < 3; k++) {
+        const inverse = 1 / d[k];
+        let s0 = (node.box[2 * k] - o[k]) * inverse;
+        let s1 = (node.box[2 * k + 1] - o[k]) * inverse;
+        if (s0 > s1) [s0, s1] = [s1, s0];
+        if (s0 > near) near = s0;
+        if (s1 < far) far = s1;
+      }
+      if (near > far) continue;
+      if (node.children) stack.push(...node.children);
+      else {
+        for (const tri of node.items) {
+          const s = this.hitTriangle(9 * tri, o, d);
+          if (s >= min && s <= best) [best, found] = [s, tri];
+        }
+      }
+    }
+    if (found < 0) return null;
+    return { s: best, material: this.materials[this.indices[3 * found]], position: add(o, d, best) };
+  }
+
+  hitTriangle(i, o, d) {
+    const t = this.data;
+    const [ax, ay, az] = [t[i + 3], t[i + 4], t[i + 5]];
+    const [bx, by, bz] = [t[i + 6], t[i + 7], t[i + 8]];
+    const px = d[1] * bz - d[2] * by, py = d[2] * bx - d[0] * bz, pz = d[0] * by - d[1] * bx;
+    const det = ax * px + ay * py + az * pz;
+    if (det === 0) return NaN;
+    const x = o[0] - t[i], y = o[1] - t[i + 1], z = o[2] - t[i + 2];
+    const u = (x * px + y * py + z * pz) / det;
+    if (u < 0 || u > 1) return NaN;
+    const qx = y * az - z * ay, qy = z * ax - x * az, qz = x * ay - y * ax;
+    const v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+    if (v < 0 || u + v > 1) return NaN;
+    return (bx * qx + by * qy + bz * qz) / det;
+  }
+}
+
+/** Splits a mover mesh into bodies that share a motion and a limb swing. */
+export function toBodies(movers, c) {
+  const { mesh, motions } = movers;
+  const groups = new Map();
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const v = mesh.indices[i];
+    if (motions[mesh.motions[v]].lap) continue; // copies for the page's benefit
+    const swing = mesh.swings.slice(2 * v, 2 * v + 2);
+    const key = `${mesh.motions[v]} ${swing}`;
+    if (!groups.has(key)) groups.set(key, { index: mesh.motions[v], swing, indices: [] });
+    groups.get(key).indices.push(...mesh.indices.slice(i, i + 3));
+  }
+  return [...groups.values()].map(({ index, swing, indices }) => ({
+    index,
+    swing,
+    motion: motions[index],
+    rate: motions[index].rate / c,
+    triangles: new Triangles(mesh.positions, indices, mesh.materials),
+  }));
+}
+
+/** First thing on the path from `eye`: {s, material, motion, position}, position in body space. */
+export function trace(eye, path, staticTriangles, bodies) {
+  let best = { s: FAR, material: -1, motion: -1, position: path.a };
+  const consider = (hit, motion) => {
+    if (hit && hit.s < best.s) best = { ...hit, motion };
+  };
+  if (path.a[1] < 0) {
+    const s = -eye[1] / path.a[1];
+    const position = add(eye, path.a, s);
+    if (Math.hypot(position[0], position[2]) < FLAT_RADIUS) consider({ s, material: -2, position }, -1);
+  }
+  consider(staticTriangles.hit(eye, path.a, 0, best.s), -1);
+  for (const body of bodies) {
+    if (body.motion.kind === SLIDE_X) traceSliding(eye, path, body, best.s, consider);
+    else consider(traceTurning(eye, path, body, best.s), body.index);
+  }
+  return best;
+}
+
+/** In a tram's own frame the tram is at rest and the path is still a straight line. */
+function traceSliding(eye, { a, b }, { motion, rate, triangles, index }, max, consider) {
+  const gamma = 1 / Math.sqrt(1 - rate * rate);
+  // Only the part of the path between the sheds
+  let [min, end] = [0, max];
+  const ends = [(-TRAM.curtain - eye[0]) / a[0], (TRAM.curtain - eye[0]) / a[0]].sort((p, q) => p - q);
+  min = Math.max(min, ends[0]);
+  end = Math.min(end, ends[1]);
+  for (let trip = -4; trip <= 4 && min < end; trip++) {
+    const x = eye[0] - (motion.phase + trip * 2 * TRAM_RANGE);
+    const origin = [gamma * x, eye[1] - motion.pivot[1], eye[2] - motion.pivot[2]];
+    const direction = [gamma * (a[0] - rate * b), a[1], a[2]];
+    consider(triangles.hit(origin, direction, min, end), index);
+  }
+}
+
+/** Seen from a turning body the path is curved, so follow it in short straight pieces. */
+function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
+  const STEP = 0.04;
+  const start = add(eye, motion.pivot, -1);
+  const toBody = (s) => {
+    const phase = motion.phase + rate * b * s;
+    let [x, y, z] = add(start, a, s);
+    const [cos, sin] = [Math.cos(phase), Math.sin(phase)];
+    if (motion.kind === TURN_Y) [z, x] = [z * cos + x * sin, x * cos - z * sin];
+    else [x, y] = [x * cos + y * sin, y * cos - x * sin];
+    if (swing[0]) {
+      const angle = swing[0] * Math.sin(phase * motion.strides);
+      const [c, s2, dy] = [Math.cos(angle), Math.sin(angle), y - swing[1]];
+      [y, z] = [swing[1] + dy * c + z * s2, z * c - dy * s2];
+    }
+    return [x, y, z];
+  };
+  // The whole body stays within `reach` of its pivot, so only that part of the path matters
+  const reach = Math.hypot(...triangles.centre) + triangles.radius + 1;
+  const middle = -dot(start, a);
+  const half = Math.sqrt(reach * reach - dot(start, start) + middle * middle);
+  if (Number.isNaN(half)) return null;
+  max = Math.min(max, middle + half);
+
+  let s = Math.max(0, middle - half);
+  while (s < max) {
+    const p = toBody(s);
+    const gap = Math.hypot(...add(p, triangles.centre, -1)) - triangles.radius;
+    if (gap > 0) {
+      s += Math.max(gap / 2.2, 1e-3); // path and body approach at less than twice light speed
+      continue;
+    }
+    const hit = triangles.hit(p, add(toBody(s + STEP), p, -1), 0, 1);
+    if (hit) return { ...hit, s: s + hit.s * STEP };
+    s += STEP;
+  }
+  return null;
+}

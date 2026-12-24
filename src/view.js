@@ -2,16 +2,20 @@
 
 import * as THREE from 'three';
 import { EYE_HEIGHT } from './player.js';
+import { TRAM_RANGE } from './movers.js';
 import {
-  SUN_DIRECTION, bakeFragment, bakeVertex, skyFragment, skyVertex, worldFragment, worldVertex,
+  SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
+  worldVertex,
 } from './shader.js';
-import { MATERIALS, buildGround, buildHills } from './village.js';
+import { MATERIALS, buildHills } from './village.js';
 
 const SHADOW_MAP_SIZE = 4096;
 const SHADOW_MAP_RADIUS = 64; // m, covers the village and the tram sheds
 
 export class View {
-  constructor(canvas, village, movers) {
+  /** `check` draws raw positions instead of colours, to compare with the reference renderer. */
+  constructor(canvas, village, movers, check = false) {
+    this.check = check;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 1000);
@@ -21,9 +25,14 @@ export class View {
     const { motions } = movers;
     this.uniforms = {
       uPalette: { value: MATERIALS.map(([, rgb]) => new THREE.Vector3(...rgb)) },
-      uTime: { value: 0 },
+      uBeta: { value: new THREE.Vector3() },
+      uGamma: { value: 1 },
+      uDelay: { value: true },
+      uContraction: { value: true },
+      uClock: { value: new THREE.Vector2() },
       uPivot: { value: motions.map((m) => new THREE.Vector4(...m.pivot, m.kind)) },
-      uPhase: { value: motions.map((m) => new THREE.Vector2(m.phase, m.strides)) },
+      uPhase: { value: motions.map(() => new THREE.Vector4()) },
+      uMotionClock: { value: motions.map(() => new THREE.Vector2()) },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
     };
@@ -34,9 +43,8 @@ export class View {
     this.add(villageGeometry);
     this.add(toGeometry(buildHills()));
     this.add(moversGeometry, { MOVING: 1 });
-    this.add(moversGeometry, { MOVING: 1, SHADOW: 1, GROUND: 1 });
-    this.ground = this.add(toGeometry(buildGround()), { GROUND: 1 });
-    this.addSky();
+    if (!check) this.add(moversGeometry, { MOVING: 1, SHADOW: 1 });
+    this.addBackground();
   }
 
   add(geometry, defines = {}) {
@@ -46,7 +54,7 @@ export class View {
       fragmentShader: worldFragment,
       side: THREE.DoubleSide,
       uniforms: this.uniforms,
-      defines,
+      defines: this.check ? { ...defines, CHECK: 1 } : defines,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false; // three.js would test the undistorted positions
@@ -54,22 +62,24 @@ export class View {
     return mesh;
   }
 
-  addSky() {
+  addBackground() {
     // One triangle that covers the screen
     const geometry = new THREE.BufferGeometry();
     const corners = new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]);
     geometry.setAttribute('position', new THREE.BufferAttribute(corners, 3));
     const material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      vertexShader: skyVertex,
-      fragmentShader: skyFragment,
+      vertexShader: backgroundVertex,
+      fragmentShader: backgroundFragment,
+      uniforms: this.uniforms,
+      defines: this.check ? { CHECK: 1 } : {},
       depthWrite: false,
       depthFunc: THREE.LessEqualDepth,
     });
-    const sky = new THREE.Mesh(geometry, material);
-    sky.frustumCulled = false;
-    sky.renderOrder = 1; // last, so hidden sky pixels are never shaded
-    this.scene.add(sky);
+    const background = new THREE.Mesh(geometry, material);
+    background.frustumCulled = false;
+    background.renderOrder = 1; // last, so hidden pixels are never shaded
+    this.scene.add(background);
   }
 
   /**
@@ -126,13 +136,29 @@ export class View {
     camera.updateProjectionMatrix();
   }
 
-  draw(player, time) {
+  /** `time` is what the village clocks show, in s. `effects` holds the on/off switches. */
+  draw(player, time, c, { contraction, delay }) {
     const [x, y, z] = player.position;
     this.camera.position.set(x, y + EYE_HEIGHT, z);
     this.camera.rotation.set(player.pitch, player.yaw, 0);
-    this.ground.position.set(x, 0, z);
-    this.uniforms.uTime.value = time % 43200; // small numbers keep the second hand precise
-    this.movers.motions.forEach((m, i) => (this.uniforms.uPhase.value[i].x = m.phase));
+
+    const { uniforms } = this;
+    uniforms.uBeta.value.set(...player.velocity(c)).divideScalar(c);
+    uniforms.uGamma.value = player.gamma(c);
+    uniforms.uContraction.value = contraction;
+    uniforms.uDelay.value = delay;
+
+    // Clocks wrap after 12 hours. Small numbers keep the second hand precise.
+    const reading = (t) => ((t % 43200) + 43200) % 43200;
+    uniforms.uClock.value.set(reading(time), 1 / c);
+    this.movers.motions.forEach((m, i) => {
+      // Light delay shows past trips of a tram; without it, the camera's "now" may be ahead
+      const trip = Math.sign(m.speed) * (m.lap - (delay ? 0 : 1)) * 2 * TRAM_RANGE;
+      const phase = m.phase + (m.lap === null ? 0 : trip);
+      const beta = m.rate / c;
+      uniforms.uPhase.value[i].set(phase, m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
+      uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c);
+    });
     this.renderer.render(this.scene, this.camera);
   }
 }

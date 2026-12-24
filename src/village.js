@@ -49,6 +49,7 @@ export function buildVillage() {
   ];
   for (const house of houses) addHouse(mesh, ...house);
 
+  mesh.detail = 2; // tall thin things show their corners first when they bend
   addClockTower(mesh, 0, 0, 3, 7);
   addClockTower(mesh, -14, -13, 2, 6);
   addClockTower(mesh, 14, -13, 2, 6);
@@ -59,6 +60,7 @@ export function buildVillage() {
   addClockTower(mesh, 0, -40, 2, 8);
 
   for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) addLampPost(mesh, x, z);
+  mesh.detail = 1;
   const trees = [
     [-16, -4], [16, -5], [17, 4], [-32, -16], [31, -17], [-1, -31], [13, -33], [-14, -34],
     [33, 3], [-34, 0], [-12, 35], [2, 36], [16, 35], [30, 30], [-30, 30], [40, -25], [-38, -28],
@@ -76,7 +78,7 @@ export function buildVillage() {
 // Where the moving parts in movers.js attach
 export const WINDMILL = { x: 28, z: -32, axisY: 9, reach: 5.5 };
 export const CAROUSEL = { x: -7, z: 1, radius: 3 };
-export const TRAM = { tracks: [15.6, 18.4], shedStart: 46, shedEnd: 60 };
+export const TRAM = { tracks: [15.6, 18.4], shedStart: 46, shedEnd: 60, curtain: 46.6 };
 
 function addWindmillTower(mesh, { x, z, axisY }) {
   mesh.lathe(x, z, [[2.4, 0], [1.6, axisY], [0, axisY + 1.8]], 10, M.plaster);
@@ -98,7 +100,7 @@ function addTramShed(mesh, side) {
   mesh.box([x0, 0, 13.4], [x1, 4.2, 14], M.brick);
   mesh.box([x0, 0, 20], [x1, 4.2, 20.6], M.brick);
   mesh.box([x0, 4.2, 13.2], [x1, 4.8, 20.8], M.slate);
-  const curtain = near + 0.6 * side;
+  const curtain = TRAM.curtain * side;
   const [a, b] = side > 0 ? [14, 20] : [20, 14];
   mesh.quad([curtain, 0, a], [curtain, 0, b], [curtain, 4.2, b], [curtain, 4.2, a], M.blackPaint);
   mesh.collider([Math.min(curtain, far), 0, 14], [Math.max(curtain, far), 4.2, 20]);
@@ -184,9 +186,11 @@ export function buildHills() {
     const [x, z] = [r * Math.cos(angle), r * Math.sin(angle)];
     return [x, height(x, z), z];
   };
-  const segments = 128;
-  for (let r = FLAT_RADIUS - 1; r < 300; r *= 1.055) {
-    const outer = r * 1.055;
+  // Fine, because near light speed the view behind you is magnified up to 2 gamma times
+  const segments = 288;
+  const growth = 1.024;
+  for (let r = FLAT_RADIUS - 1; r < 300; r *= growth) {
+    const outer = r * growth;
     for (let k = 0; k < segments; k++) {
       const [a, b] = [at(k + 1, segments, outer), at(k, segments, outer)];
       mesh.quad(a, b, at(k, segments, r), at(k + 1, segments, r), M.hills, Infinity);
@@ -201,24 +205,6 @@ export function buildHills() {
     const s = 1.3 + 0.6 * Math.sin(i * 1.7);
     mesh.lathe(x, z, [[0.3 * s, y], [0.3 * s, y + 1.5 * s]], 5, M.wood, 3);
     mesh.lathe(x, z, [[1.7 * s, y + 1.4 * s], [0, y + 6.5 * s]], 7, M.leaves, 3);
-  }
-  return mesh;
-}
-
-/** Disc of rings, dense in the middle. It follows the player; the shader paints it by position. */
-export function buildGround(segments = 128) {
-  const mesh = new MeshBuilder();
-  const radii = [0];
-  for (let r = 0.25; r < 160; r += Math.max(0.25, r * 0.08)) radii.push(r);
-  const at = (k, r) => {
-    const angle = (k / segments) * 2 * Math.PI;
-    return [r * Math.cos(angle), 0, r * Math.sin(angle)];
-  };
-  for (let i = 0; i + 1 < radii.length; i++) {
-    for (let k = 0; k < segments; k++) {
-      const [inner, outer] = [radii[i], radii[i + 1]];
-      mesh.quad(at(k + 1, outer), at(k, outer), at(k, inner), at(k + 1, inner), M.grass, Infinity);
-    }
   }
   return mesh;
 }

@@ -16,6 +16,7 @@ export class MeshBuilder {
 
     // Applied to everything added from now on
     this.motion = 0;
+    this.detail = 1; // splits every cell into detail x detail
     this.swing = [0, 0];
     this.transform = (point) => point;
   }
@@ -37,17 +38,22 @@ export class MeshBuilder {
       for (let column = 0; column < columns; column++) {
         const id = typeof material === 'function' ? material(column, row, columns, rows) : material;
         const first = this.positions.length / 3;
-        for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-          const u = (column + i) / columns;
-          const v = (row + j) / rows;
-          this.positions.push(...point(u, v));
-          this.normals.push(...n);
-          this.uvs.push(u * 2 - 1, v * 2 - 1);
-          this.materials.push(id);
-          this.motions.push(this.motion);
-          this.swings.push(...this.swing);
+        const side = this.detail + 1;
+        for (let j = 0; j < side; j++) {
+          for (let i = 0; i < side; i++) {
+            const u = (column + i / this.detail) / columns;
+            const v = (row + j / this.detail) / rows;
+            this.positions.push(...point(u, v));
+            this.normals.push(...n);
+            this.uvs.push(u * 2 - 1, v * 2 - 1);
+            this.materials.push(id);
+            this.motions.push(this.motion);
+            this.swings.push(...this.swing);
+            if (i === 0 || j === 0) continue;
+            const k = first + j * side + i; // top right corner of a finished square
+            this.indices.push(k - side - 1, k - side, k, k - side - 1, k, k - 1);
+          }
         }
-        this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
       }
     }
   }

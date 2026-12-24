@@ -47,13 +47,21 @@
         padding: 8px 16px;
         pointer-events: none;
       }
-      #speed { font-size: 32px; font-weight: 700; line-height: 1.2; }
-      #fraction { font-size: 22px; }
+      #readout {
+        display: flex;
+        justify-content: space-between;
+        font-size: 30px;
+        font-weight: 700;
+        line-height: 1.3;
+      }
       label { display: block; margin-top: 12px; }
       output { float: right; }
       input[type='range'] { display: block; width: 100%; margin: 6px 0 0; }
       input[type='checkbox'] { width: 18px; height: 18px; vertical-align: -3px; }
       summary { margin-top: 12px; cursor: pointer; }
+      #effects { margin-top: 14px; }
+      #effects label { margin-top: 4px; }
+      #lost { min-height: 1.5em; color: #ffd166; }
       #crosshair {
         position: fixed;
         left: 50%;
@@ -72,10 +80,18 @@
     <canvas id="view"></canvas>
     <div id="crosshair"></div>
     <div id="panel">
-      <div><span id="speed"></span> <span id="fraction"></span></div>
+      <div id="readout"><span id="speed"></span><span id="fraction"></span></div>
       <div>Gamma <output id="gamma"></output></div>
+      <div>Your watch <output id="watch"></output></div>
+      <div>Village clocks <output id="village"></output></div>
+      <div id="lost"></div>
       <label>Speed of light <output id="c-value"></output>
         <input id="c" type="range" min="0" max="1" step="0.001" /></label>
+      <div id="effects">
+        <label><input id="contraction" type="checkbox" checked /> Length contraction</label>
+        <label><input id="delay" type="checkbox" checked /> Light travel delay</label>
+        <label><input id="dilation" type="checkbox" checked /> Time dilation</label>
+      </div>
       <details id="options">
         <summary>Options</summary>
         <label>Field of view <output id="fov-value"></output>
