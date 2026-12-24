@@ -86,6 +86,7 @@ flat out int vMotion; // -1 for the static village
 flat out int vSlides;
 // Reading now, seconds per metre of delay, seconds per metre forward along the moving object
 flat out vec3 vClock;
+flat out vec3 vBounce; // uPhase of a bouncing object, all 0 for anything else
 
 uniform vec3 uClock;
 
@@ -200,9 +201,11 @@ void main() {
   vMotion = i;
   vSlides = int(uPivot[i].w + 0.5) == ${SLIDE_X} ? 1 : 0;
   vClock = uMotionClock[i];
+  vBounce = int(uPivot[i].w + 0.5) == ${BOUNCE} ? uPhase[i].xyz : vec3(0.0);
   vVelocity = (place(i, vDelay - 0.02) - place(i, vDelay + 0.02)) / 0.04;
 #ifdef SHADOW
   vVelocity = vec3(0.0); // what we see is the ground
+  vBounce = vec3(0.0);
 #endif
 #else
   vec3 p = position;
@@ -211,6 +214,7 @@ void main() {
   vMotion = -1;
   vSlides = 0;
   vClock = uClock;
+  vBounce = vec3(0.0);
   vVelocity = vec3(0.0);
 #endif
   vWorld = p;
@@ -366,12 +370,24 @@ flat in int vMaterial;
 flat in int vMotion;
 flat in int vSlides;
 flat in vec3 vClock;
+flat in vec3 vBounce;
+
+// A bounce flips the velocity at once. Blending it between vertices would show a ring that
+// seems to stand still, so this is worked out per pixel. It is the derivative of place().
+vec3 velocity() {
+  if (vBounce.y == 0.0) return vVelocity;
+  float t = fract(vBounce.x - vBounce.z * vDelay);
+  float speed = 4.0 * vBounce.y * (1.0 - 2.0 * t) * vBounce.z;
+  float change = -8.0 * vBounce.y * vBounce.z * vBounce.z;
+  float squash = uContraction ? -vBody.y * speed * change / sqrt(1.0 - speed * speed) : 0.0;
+  return vec3(0.0, speed + squash, 0.0);
+}
 
 void main() {
   // Trams exist only between the curtains of their sheds
   if (vSlides == 1 && abs(vWorld.x) > ${TRAM.curtain}) discard;
 
-  float D = dopplerFactor(normalize(vWorld - cameraPosition), vVelocity);
+  float D = dopplerFactor(normalize(vWorld - cameraPosition), velocity());
 
 #ifdef CHECK
   outColor = uCheck == 1 ? vec4(vBody, float(vMaterial + 100 * (vMotion + 1))) : vec4(D);
