@@ -2,7 +2,7 @@
 
 import { BOUNCE, SIGN_LENGTH, SIGN_START, SLIDE_X, TURN_Y } from './movers.js';
 import { EMITTER_ROW, OCTAVES, PER_OCTAVE } from './spectrum.js';
-import { FLAT_RADIUS, MATERIAL_ID, TRAM } from './village.js';
+import { CLOCK, FLAT_RADIUS, MATERIAL_ID, TRAM } from './village.js';
 
 // Direction towards the sun, not normalized
 export const SUN_DIRECTION = [0.62, 0.75, 0.42];
@@ -75,6 +75,7 @@ export const worldVertex = (motionCount) => /* glsl */ `
 ${common}
 ${relativity}
 in float material;
+in float halfWidth; // of the quad this belongs to, in m
 out vec3 vWorld; // in the village, when the light left
 out vec3 vBody; // same, before any motion
 out vec3 vNormal;
@@ -82,9 +83,11 @@ out vec3 vVelocity; // in units of c
 out vec2 vUv;
 out float vDelay;
 flat out int vMaterial;
+flat out float vHalfWidth;
 flat out int vMotion; // -1 for the static village
 flat out int vSlides;
-// Reading now, seconds per metre of delay, seconds per metre forward along the moving object
+// In turns of the red hand: reading now, change per metre of delay, change per metre forward
+// along the moving object
 flat out vec3 vClock;
 flat out vec3 vBounce; // uPhase of a bouncing object, all 0 for anything else
 
@@ -221,6 +224,7 @@ void main() {
   vBody = position;
   vNormal = n;
   vUv = uv;
+  vHalfWidth = halfWidth;
   vMaterial = int(material + 0.5);
   // The camera only ever turns in its own frame, after the relativistic part
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * toCamera(p - cameraPosition), 1.0);
@@ -245,14 +249,18 @@ float gSky;
 float gColumn;
 float gGain;
 
-void startPixel(float D, vec3 n, float sun) {
-  gSun = sun;
-  gSky = 0.75 + 0.25 * n.y;
+void setDoppler(float D) {
   float shift = uDoppler ? D : 1.0;
   float column = (log2(shift) + ${OCTAVES}.0) * ${PER_OCTAVE}.0;
   gColumn = clamp(column, 0.0, ${2 * OCTAVES * PER_OCTAVE - 1}.99);
   // The lookup keeps each spectrum's total power; beaming is the rest
   gGain = uExposure * (uBeaming ? D * D * D * D : 1.0);
+}
+
+void startPixel(float D, vec3 n, float sun) {
+  gSun = sun;
+  gSky = 0.75 + 0.25 * n.y;
+  setDoppler(D);
 }
 
 vec3 spectrum(int row) {
@@ -317,18 +325,38 @@ float hand(vec2 p, float turns, float len, float halfWidth, float aa) {
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, length(p - direction * along));
 }
 
+// How the pixel's light changes if it comes from a hand that turns on the dial, which may
+// itself be moving. All of this is in the frame of the dial.
+struct Dial {
+  float D; // Doppler factor of the dial itself
+  vec3 d; // direction the dial is seen in
+  vec3 right;
+  vec3 up;
+  float spin; // speed of the red hand in units of c, at the edge of the dial
+};
+
+vec3 handLook(int material, vec2 p, Dial dial, float slower) {
+  vec2 w = dial.spin / slower * vec2(p.y, -p.x);
+  float D = sqrt(max(1.0 - dot(w, w), 1e-6)) / (1.0 + dot(w.x * dial.right + w.y * dial.up, dial.d));
+  float gain = gGain;
+  setDoppler(dial.D * D);
+  vec3 color = look(material) * (gGain / gain); // display() applies the dial's gain
+  setDoppler(dial.D);
+  return color;
+}
+
 // A fast clock, so that differences in rate are easy to see: the long red hand goes around once
-// per second, and the short black one moves on by one mark each time. The dials are screens: the
-// tip of a real hand this fast would outrun slow light, but a picture of one may.
-vec3 clockColor(vec2 p, float time) {
+// per second if light is fast enough, and the short black one moves on by one mark each time.
+// Every pixel shows the time its light left, which is how a flat, solid hand would look.
+vec3 clockColor(vec2 p, float turns, Dial dial) {
   float aa = max(fwidth(p.x), fwidth(p.y));
   float r = length(p);
   float ink = smoothstep(0.88 - aa, 0.88 + aa, r);
   float tick = abs(fract(atan(p.x, p.y) / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * r;
   ink = max(ink, (1.0 - smoothstep(0.03 - aa, 0.03 + aa, tick)) * step(0.72, r));
-  ink = max(ink, hand(p, fract(time / 12.0), 0.48, 0.06, aa));
   vec3 color = mix(look(M_CLOCKFACE), look(M_BLACKPAINT), ink);
-  color = mix(color, look(M_REDPAINT), hand(p, fract(time), 0.78, 0.035, aa));
+  color = mix(color, handLook(M_BLACKPAINT, p, dial, 12.0), hand(p, fract(turns / 12.0), 0.48, 0.06, aa));
+  color = mix(color, handLook(M_REDPAINT, p, dial, 1.0), hand(p, fract(turns), ${CLOCK.hand}, 0.035, aa));
   return r > 0.95 ? look(M_STONE) : color; // a round dial on a square of stone
 }
 
@@ -360,6 +388,7 @@ ${shading}
 #ifdef CHECK
 uniform int uCheck; // 1: surface position, 2: Doppler factor
 #endif
+uniform vec3 uClock;
 in vec3 vWorld;
 in vec3 vBody;
 in vec3 vNormal;
@@ -367,6 +396,7 @@ in vec3 vVelocity;
 in vec2 vUv;
 in float vDelay;
 flat in int vMaterial;
+flat in float vHalfWidth;
 flat in int vMotion;
 flat in int vSlides;
 flat in vec3 vClock;
@@ -387,7 +417,8 @@ void main() {
   // Trams exist only between the curtains of their sheds
   if (vSlides == 1 && abs(vWorld.x) > ${TRAM.curtain}) discard;
 
-  float D = dopplerFactor(normalize(vWorld - cameraPosition), velocity());
+  vec3 d = normalize(vWorld - cameraPosition);
+  float D = dopplerFactor(d, velocity());
 
 #ifdef CHECK
   outColor = uCheck == 1 ? vec4(vBody, float(vMaterial + 100 * (vMotion + 1))) : vec4(D);
@@ -402,7 +433,13 @@ void main() {
   if (vMaterial == M_CLOCKFACE) {
     // Trams face +x, and the carousel's clock travels towards its own -z
     float forward = vSlides == 1 ? vBody.x : -vBody.z;
-    color = clockColor(vUv, vClock.x - vDelay * vClock.y - forward * vClock.z);
+    // The view direction in the frame of the dial, which moves with velocity u
+    vec3 u = vVelocity;
+    float g = 1.0 / sqrt(max(1.0 - dot(u, u), 1e-6));
+    vec3 seen = normalize(d + (g * g / (g + 1.0) * dot(u, d) + g) * u);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    Dial dial = Dial(D, seen, normalize(cross(up, vNormal)), up, TAU * uClock.y * vHalfWidth);
+    color = clockColor(vUv, vClock.x - vDelay * vClock.y - forward * vClock.z, dial);
   }
   if (vMaterial == M_SIGN) {
     // vUv spans the whole tram wall, 20 x 5 cells

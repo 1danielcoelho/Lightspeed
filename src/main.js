@@ -30,7 +30,6 @@ const sound = new Sound();
 
 // --- Loop --------------------------------------------------------------------------------
 
-let time = 0; // what the village clocks show, s
 let last = performance.now();
 view.renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -44,8 +43,7 @@ view.renderer.setAnimationLoop(() => {
   sound.enabled = ui.settings.sound;
   if (heard) sound.play(heard);
   sound.update(ambience.update(dt, player, c, effects), Math.hypot(...player.w));
-  time += villageDt;
   view.keepPace(elapsed);
-  view.draw(player, time, c, effects, ui.settings.exposure);
+  view.draw(player, c, effects, ui.settings.exposure);
   ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c));
 });

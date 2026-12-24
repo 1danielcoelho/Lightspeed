@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BOUNCE, Movers, SLIDE_X, TURN_Y } from '../src/movers.js';
-import { buildHills, buildVillage } from '../src/village.js';
+import { BOUNCE, Movers, SLIDE_X, TURN_Y, clockSpeed } from '../src/movers.js';
+import { CLOCK, MATERIAL_ID, buildHills, buildVillage } from '../src/village.js';
 
 // Same as place() in the vertex shader
 function place([x, y, z], [amplitude, pivotHeight], motion, phase, c) {
@@ -38,6 +38,14 @@ test('no part of any mover reaches light speed, limbs included', () => {
       for (const motion of movers.motions) motion.phase += 0.037; // look at another pose
     }
   }
+});
+
+test('clock hands stay below light speed and make one turn per second if they can', () => {
+  const mesh = buildVillage();
+  const dials = mesh.halfWidths.filter((_, i) => mesh.materials[i] === MATERIAL_ID.clockFace);
+  assert.equal(Math.max(...dials), CLOCK.radius);
+  for (const c of [1, 2, 5, 9]) assert.ok(2 * Math.PI * clockSpeed(c) * CLOCK.hand * CLOCK.radius < 0.901 * c);
+  for (const c of [10, 20, 299792458]) assert.equal(clockSpeed(c), 1);
 });
 
 test('meshes contain only finite numbers', () => {

@@ -30,7 +30,7 @@
     const pixels = new Float32Array(WIDTH * HEIGHT * 8); // positions, then Doppler factors
     for (const mode of [1, 2]) {
       view.uniforms.uCheck.value = mode;
-      view.draw(player, 0, c, effects);
+      view.draw(player, c, effects);
       const half = pixels.subarray((mode - 1) * WIDTH * HEIGHT * 4, mode * WIDTH * HEIGHT * 4);
       view.renderer.readRenderTargetPixels(target, 0, 0, WIDTH, HEIGHT, half);
     }

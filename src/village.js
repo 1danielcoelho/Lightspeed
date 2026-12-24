@@ -65,6 +65,8 @@ export const WINDMILL = { x: 6, z: -15, axisY: 9, reach: 5.5 };
 export const CAROUSEL = { x: -7, z: 1, radius: 3 };
 export const CUBE = { x: 8.6, z: 6.2, y: 1.75, side: 1.3 };
 export const BALL = { x: 2.6, z: 5.8, radius: 0.5, height: 2.2 };
+// Length of the red hands, as a share of the dial's radius, and the radius of the largest dial
+export const CLOCK = { hand: 0.78, radius: 1.75 };
 export const TRAM = { tracks: [15.6, 18.4], shedStart: 46, shedEnd: 60, curtain: 46.6 };
 
 function addWindmillTower(mesh, { x, z, axisY }) {

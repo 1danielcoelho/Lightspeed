@@ -9,7 +9,8 @@ export class MeshBuilder {
     this.quality = quality;
     this.positions = [];
     this.normals = [];
-    this.uvs = [];
+    this.uvs = []; // per vertex: u and v, from -1 to 1 across the quad
+    this.halfWidths = []; // per vertex: half the quad's width in m
     this.materials = [];
     this.indices = [];
     this.colliders = [];
@@ -34,6 +35,7 @@ export class MeshBuilder {
     const columns = Math.max(1, Math.ceil(Math.max(dist(a, b), dist(d, c)) / maxEdge - 1e-6));
     const rows = Math.max(1, Math.ceil(Math.max(dist(a, d), dist(b, c)) / maxEdge - 1e-6));
     const n = normalize(cross(sub(b, a), sub(d, a)));
+    const halfWidth = dist(a, b) / 2;
     const point = (u, v) =>
       a.map((_, k) => (a[k] * (1 - u) + b[k] * u) * (1 - v) + (d[k] * (1 - u) + c[k] * u) * v);
 
@@ -51,6 +53,7 @@ export class MeshBuilder {
             this.positions.push(...p);
             this.normals.push(...(this.normalAt ? normalize(this.normalAt(p)) : n));
             this.uvs.push(u * 2 - 1, v * 2 - 1);
+            this.halfWidths.push(halfWidth);
             this.materials.push(id);
             this.motions.push(this.motion);
             this.swings.push(...this.swing);

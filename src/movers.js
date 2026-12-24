@@ -2,7 +2,7 @@
 // the vertex shader. That is how the shader can ask where any vertex was when its light left.
 
 import { MeshBuilder } from './mesh.js';
-import { BALL, CAROUSEL, CUBE, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
+import { BALL, CAROUSEL, CLOCK, CUBE, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
 
 export const SLIDE_X = 0; // phase is a distance in metres
 export const TURN_Y = 1; // phase is an angle; vertices are relative to the pivot
@@ -16,6 +16,14 @@ export const SIGN_START = 11;
 export const SIGN_LENGTH = 8;
 export const TRAM_RANGE = TRAM.curtain + TRAM_LENGTH / 2 + 1; // fully behind the curtains
 
+/**
+ * How many turns per second the red hands of the clocks make, by their own time: one, unless
+ * that would bring the tip of the longest one too close to light speed. All clocks agree on it.
+ */
+export function clockSpeed(c) {
+  return Math.min(1, (0.9 * c) / (TAU * CLOCK.hand * CLOCK.radius));
+}
+
 export class Movers {
   constructor(quality = 1) {
     this.mesh = new MeshBuilder(quality);
@@ -27,9 +35,10 @@ export class Movers {
     // reach: how far the object's fastest point moves per unit of phase
     // clockArm: how far its clock, if any, moves per unit of phase
     // rate: current phase per second of village time
-    // lag: how far its clock has fallen behind the village's, s
+    // lag: how far its clock has fallen behind the village's, in turns of the red hand
     // lap: trams only, see addTram
     this.motions = [];
+    this.turns = 0; // what the village clocks show, in turns of the red hand
 
     for (const lap of [0, 1, 2]) {
       this.addTram(TRAM.tracks[0], 1, M.redPaint, -20, lap);
@@ -72,13 +81,15 @@ export class Movers {
 
   /** Advance every motion by `dt` seconds of village time. */
   update(dt, c, dilation = true) {
+    const turns = clockSpeed(c) * dt;
+    this.turns += turns;
     for (const motion of this.motions) {
       // Cap the fastest point (a sail tip, a swinging foot) below c, and the rest follows
       const fastest = (motion.speed / motion.radius) * motion.reach;
       motion.rate = fastest / Math.sqrt(1 + (fastest / (c * motion.limit)) ** 2) / motion.reach;
       motion.phase += motion.rate * dt;
       motion.clockRate = dilation ? Math.sqrt(1 - ((motion.rate * motion.clockArm) / c) ** 2) : 1;
-      motion.lag += (1 - motion.clockRate) * dt;
+      motion.lag += (1 - motion.clockRate) * turns;
       const range = { [SLIDE_X]: TRAM_RANGE, [BOUNCE]: 0.5 }[motion.kind] ?? TAU / 2;
       if (motion.phase > range) motion.phase -= 2 * range;
       if (motion.phase < -range) motion.phase += 2 * range;

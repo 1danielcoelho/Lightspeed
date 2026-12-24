@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { formatFraction, formatSpeed } from './format.js';
-import { BOUNCE, TRAM_RANGE } from './movers.js';
+import { BOUNCE, TRAM_RANGE, clockSpeed } from './movers.js';
 import {
   SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
   worldVertex,
@@ -155,11 +155,8 @@ export class View {
     if (this.resolution.update(elapsed)) this.resize();
   }
 
-  /**
-   * `time` is what the village clocks show, in s. `effects` holds the on/off switches. `stops`
-   * is how many times to double the brightness.
-   */
-  draw(player, time, c, effects, stops = 0) {
+  /** `effects` holds the on/off switches. `stops` is how many times to double the brightness. */
+  draw(player, c, effects, stops = 0) {
     const { contraction, delay } = effects;
     this.camera.position.set(...player.eye);
     this.camera.rotation.set(player.pitch, player.yaw, 0);
@@ -173,9 +170,11 @@ export class View {
     uniforms.uBeaming.value = effects.beaming;
     uniforms.uExposure.value = 2 ** stops;
 
-    // Clocks wrap after 12 seconds. Small numbers keep the fast hand precise.
+    // Clocks wrap after 12 turns. Small numbers keep the fast hand precise.
+    const { turns } = this.movers;
     const reading = (t) => ((t % 12) + 12) % 12;
-    uniforms.uClock.value.set(reading(time), 1 / c, 0);
+    const turnsPerMetre = clockSpeed(c) / c;
+    uniforms.uClock.value.set(reading(turns), turnsPerMetre, 0);
     this.movers.motions.forEach((m, i) => {
       // Light delay shows past trips of a tram; without it, the camera's "now" may be ahead
       const trip = Math.sign(m.speed) * (m.lap - (delay ? 0 : 1)) * 2 * TRAM_RANGE;
@@ -183,8 +182,8 @@ export class View {
       const beta = m.rate / c;
       uniforms.uPhase.value[i].set(phase, m.kind === BOUNCE ? m.height : m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
       // What is simultaneous on board isn't in the village: there, the front of a dial lags
-      const skew = effects.dilation ? (m.rate * m.clockArm) / (c * c) : 0;
-      uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c, skew);
+      const skew = effects.dilation ? ((m.rate * m.clockArm) / c) * turnsPerMetre : 0;
+      uniforms.uMotionClock.value[i].set(reading(turns - m.lag), m.clockRate * turnsPerMetre, skew);
     });
     const tram = Math.abs(this.movers.motions[0].rate);
     this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);
@@ -225,6 +224,7 @@ function toGeometry(builder) {
   add('position', builder.positions, 3);
   add('normal', builder.normals, 3);
   add('uv', builder.uvs, 2);
+  add('halfWidth', builder.halfWidths, 1);
   add('material', builder.materials, 1);
   add('motion', builder.motions, 1);
   add('swing', builder.swings, 2);
