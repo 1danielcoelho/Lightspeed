@@ -68,7 +68,7 @@ For each part, material and Doppler factor `D`, we shift the whole spectrum, int
 So this is true spectral rendering, limited only by how good the input curves are:
 
 - **Reflectances** are measured ones from the USGS spectral library, version 7. Skin and glass are drawn by hand.
-- **Sunlight and sky light** on the ground are the measured-atmosphere ASTM G173 spectra.
+- **Sunlight and sky light** on the ground are the ASTM G173 reference spectra.
 - **The sky** itself is that sunlight scattered by air and haze, plus a faint heat glow.
 
 `tools/make-spectra.py` turns the downloads into `src/spectra-data.js` and lists the exact sources.
