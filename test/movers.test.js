@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Movers, SLIDE_X, TURN_Y } from '../src/movers.js';
+import { buildHills, buildVillage } from '../src/village.js';
+
+// Same as move() in the vertex shader
+function place([x, y, z], [amplitude, pivotHeight], motion, phase) {
+  const a = amplitude * Math.sin(phase * motion.strides);
+  const [dy, dz] = [y - pivotHeight, z];
+  if (amplitude) [y, z] = [pivotHeight + dy * Math.cos(a) - dz * Math.sin(a), dy * Math.sin(a) + dz * Math.cos(a)];
+  const [cos, sin] = [Math.cos(phase), Math.sin(phase)];
+  if (motion.kind === SLIDE_X) return [x + phase, y, z];
+  if (motion.kind === TURN_Y) return [z * sin + x * cos, y, z * cos - x * sin];
+  return [x * cos - y * sin, x * sin + y * cos, z];
+}
+
+test('no part of any mover reaches light speed, limbs included', () => {
+  for (const c of [1, 5, 1e6]) {
+    const movers = new Movers();
+    const { positions, motions, swings } = movers.mesh;
+    const dt = 1e-5;
+    for (let sample = 0; sample < 12; sample++) {
+      const before = movers.motions.map((m) => m.phase);
+      movers.update(dt, c);
+      motions.forEach((index, i) => {
+        const motion = movers.motions[index];
+        const point = positions.slice(3 * i, 3 * i + 3);
+        const swing = swings.slice(2 * i, 2 * i + 2);
+        const [p, q] = [before[index], motion.phase].map((phase) => place(point, swing, motion, phase));
+        const speed = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / dt;
+        assert.ok(speed < c, `motion ${index} moves at ${speed} with c = ${c}`);
+      });
+      for (const motion of movers.motions) motion.phase += 0.037; // look at another pose
+    }
+  }
+});
+
+test('meshes contain only finite numbers', () => {
+  for (const mesh of [buildVillage(), buildHills(), new Movers().mesh]) {
+    assert.ok([...mesh.positions, ...mesh.normals].every(Number.isFinite));
+  }
+});

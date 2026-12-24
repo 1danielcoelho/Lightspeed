@@ -1,0 +1,104 @@
+// Builds one big finely subdivided mesh. The relativistic view bends straight edges, and
+// only vertices can move, so no triangle may be large.
+
+const MAX_EDGE = 0.5; // m
+
+export class MeshBuilder {
+  constructor() {
+    this.positions = [];
+    this.normals = [];
+    this.uvs = [];
+    this.materials = [];
+    this.indices = [];
+    this.colliders = [];
+    this.motions = []; // per vertex: index into the list of motions
+    this.swings = []; // per vertex: [amplitude, pivot height] of swinging limbs
+
+    // Applied to everything added from now on
+    this.motion = 0;
+    this.swing = [0, 0];
+    this.transform = (point) => point;
+  }
+
+  /**
+   * Quad with corners a, b, c, d (counter-clockwise from outside), split into cells.
+   * `material` is an id, or a function (column, row, columns, rows) => id.
+   * Collapsing c and d into one point makes a triangle.
+   */
+  quad(a, b, c, d, material, maxEdge = MAX_EDGE) {
+    [a, b, c, d] = [a, b, c, d].map(this.transform);
+    const columns = Math.max(1, Math.ceil(Math.max(dist(a, b), dist(d, c)) / maxEdge - 1e-6));
+    const rows = Math.max(1, Math.ceil(Math.max(dist(a, d), dist(b, c)) / maxEdge - 1e-6));
+    const n = normalize(cross(sub(b, a), sub(d, a)));
+    const point = (u, v) =>
+      a.map((_, k) => (a[k] * (1 - u) + b[k] * u) * (1 - v) + (d[k] * (1 - u) + c[k] * u) * v);
+
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const id = typeof material === 'function' ? material(column, row, columns, rows) : material;
+        const first = this.positions.length / 3;
+        for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+          const u = (column + i) / columns;
+          const v = (row + j) / rows;
+          this.positions.push(...point(u, v));
+          this.normals.push(...n);
+          this.uvs.push(u * 2 - 1, v * 2 - 1);
+          this.materials.push(id);
+          this.motions.push(this.motion);
+          this.swings.push(...this.swing);
+        }
+        this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+      }
+    }
+  }
+
+  /** Axis-aligned box. `sides` is the material of the four walls, `top` of the lid. */
+  box([x0, y0, z0], [x1, y1, z1], sides, top = sides, solid = true) {
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], sides);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], sides);
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], sides);
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], sides);
+    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], top);
+    if (y0 > 0) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], top);
+    if (solid) this.collider([x0, y0, z0], [x1, y1, z1]);
+  }
+
+  /** Surface of revolution around a vertical axis. `profile` is [[radius, y], ...] upwards. */
+  lathe(x, z, profile, segments, material, maxEdge = MAX_EDGE) {
+    const at = (k, [r, y]) => {
+      const angle = (k / segments) * 2 * Math.PI;
+      return [x + r * Math.cos(angle), y, z + r * Math.sin(angle)];
+    };
+    for (let i = 0; i + 1 < profile.length; i++) {
+      // Start from the wider ring so that `quad` gets a usable first edge
+      const [low, high] = [profile[i], profile[i + 1]];
+      for (let k = 0; k < segments; k++) {
+        if (low[0] > 0) this.quad(at(k + 1, low), at(k, low), at(k, high), at(k + 1, high), material, maxEdge);
+        else this.quad(at(k, high), at(k + 1, high), at(k + 1, low), at(k, low), material, maxEdge);
+      }
+    }
+  }
+
+  sphere(x, y, z, radius, material, segments = 12, bands = 7) {
+    const profile = [];
+    for (let i = 0; i <= bands; i++) {
+      const angle = (i / bands) * Math.PI;
+      const r = i === 0 || i === bands ? 0 : radius * Math.sin(angle);
+      profile.push([r, y - radius * Math.cos(angle)]);
+    }
+    this.lathe(x, z, profile, segments, material);
+  }
+
+  collider(min, max) {
+    this.colliders.push({ min, max });
+  }
+}
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dist = (a, b) => Math.hypot(...sub(a, b));
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const normalize = (a) => a.map((x) => x / Math.hypot(...a));

@@ -1,0 +1,224 @@
+// The static scenery. Units are metres, y is up, the village ground is y = 0.
+
+import { MeshBuilder } from './mesh.js';
+
+// Every surface uses one of these. The colours are linear RGB reflectances for now;
+// phase 3 replaces them with full spectra, which is why the list is deliberately short.
+export const MATERIALS = [
+  ['plaster', [0.78, 0.72, 0.6]],
+  ['brick', [0.42, 0.13, 0.08]],
+  ['roofTile', [0.36, 0.09, 0.05]],
+  ['slate', [0.1, 0.12, 0.15]],
+  ['stone', [0.42, 0.4, 0.37]],
+  ['wood', [0.2, 0.1, 0.045]],
+  ['glass', [0.05, 0.09, 0.13]],
+  ['leaves', [0.05, 0.16, 0.03]],
+  ['grass', [0.09, 0.22, 0.04]],
+  ['paving', [0.5, 0.47, 0.42]],
+  ['asphalt', [0.09, 0.09, 0.095]],
+  ['whitePaint', [0.85, 0.85, 0.83]],
+  ['blackPaint', [0.015, 0.015, 0.017]],
+  ['redPaint', [0.6, 0.02, 0.015]],
+  ['bluePaint', [0.03, 0.12, 0.45]],
+  ['yellowPaint', [0.75, 0.45, 0.03]],
+  ['greenPaint', [0.04, 0.28, 0.12]],
+  ['skin', [0.5, 0.28, 0.18]],
+  ['hills', [0.09, 0.2, 0.045]], // the shader adds woods and haze
+  ['clockFace', [0.85, 0.85, 0.83]], // the shader draws dial and hands on this one
+];
+
+export const MATERIAL_ID = Object.fromEntries(MATERIALS.map(([name], i) => [name, i]));
+const M = MATERIAL_ID;
+
+export function buildVillage() {
+  const mesh = new MeshBuilder();
+
+  // [x, z, width, depth, height, walls, roof]
+  const houses = [
+    [-21, -20, 8, 7, 5, M.plaster, M.roofTile],
+    [-8, -23, 9, 7, 5, M.brick, M.slate],
+    [7, -23, 7, 7, 3, M.plaster, M.slate],
+    [20, -21, 8, 8, 5, M.brick, M.roofTile],
+    [-25, -6, 7, 9, 3, M.bluePaint, M.slate],
+    [25, -7, 7, 8, 5, M.plaster, M.roofTile],
+    [-25, 7, 7, 7, 5, M.brick, M.slate],
+    [-19, 27, 8, 7, 3, M.plaster, M.roofTile],
+    [-5, 28, 9, 7, 5, M.brick, M.slate],
+    [9, 27, 8, 7, 5, M.bluePaint, M.roofTile],
+    [22, 27, 7, 7, 3, M.plaster, M.slate],
+  ];
+  for (const house of houses) addHouse(mesh, ...house);
+
+  addClockTower(mesh, 0, 0, 3, 7);
+  addClockTower(mesh, -14, -13, 2, 6);
+  addClockTower(mesh, 14, -13, 2, 6);
+  addClockTower(mesh, -14, 12, 2, 6);
+  addClockTower(mesh, 14, 12, 2, 6);
+  addClockTower(mesh, -36, 12, 2, 6);
+  addClockTower(mesh, 36, 12, 2, 6);
+  addClockTower(mesh, 0, -40, 2, 8);
+
+  for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) addLampPost(mesh, x, z);
+  const trees = [
+    [-16, -4], [16, -5], [17, 4], [-32, -16], [31, -17], [-1, -31], [13, -33], [-14, -34],
+    [33, 3], [-34, 0], [-12, 35], [2, 36], [16, 35], [30, 30], [-30, 30], [40, -25], [-38, -28],
+  ];
+  trees.forEach(([x, z], i) => addTree(mesh, x, z, 1 + 0.25 * Math.sin(i * 2.4)));
+
+  addWindmillTower(mesh, WINDMILL);
+  addCarouselBase(mesh, CAROUSEL);
+  addTramShed(mesh, 1);
+  addTramShed(mesh, -1);
+
+  return mesh;
+}
+
+// Where the moving parts in movers.js attach
+export const WINDMILL = { x: 28, z: -32, axisY: 9, reach: 5.5 };
+export const CAROUSEL = { x: -7, z: 1, radius: 3 };
+export const TRAM = { tracks: [15.6, 18.4], shedStart: 46, shedEnd: 60 };
+
+function addWindmillTower(mesh, { x, z, axisY }) {
+  mesh.lathe(x, z, [[2.4, 0], [1.6, axisY], [0, axisY + 1.8]], 10, M.plaster);
+  mesh.collider([x - 2.1, 0, z - 2.1], [x + 2.1, axisY, z + 2.1]);
+}
+
+function addCarouselBase(mesh, { x, z, radius }) {
+  mesh.lathe(x, z, [[radius + 0.3, 0], [radius + 0.3, 0.2], [0, 0.2]], 24, M.stone);
+  // Two crossed boxes are close enough to a disc
+  const [long, short] = [radius + 0.2, radius * 0.6];
+  mesh.collider([x - long, 0, z - short], [x + long, 3, z + short]);
+  mesh.collider([x - short, 0, z - long], [x + short, 3, z + long]);
+}
+
+/** A short tunnel at each end of the track, where trams disappear behind a black curtain. */
+function addTramShed(mesh, side) {
+  const [near, far] = [TRAM.shedStart, TRAM.shedEnd].map((x) => x * side);
+  const [x0, x1] = [Math.min(near, far), Math.max(near, far)];
+  mesh.box([x0, 0, 13.4], [x1, 4.2, 14], M.brick);
+  mesh.box([x0, 0, 20], [x1, 4.2, 20.6], M.brick);
+  mesh.box([x0, 4.2, 13.2], [x1, 4.8, 20.8], M.slate);
+  const curtain = near + 0.6 * side;
+  const [a, b] = side > 0 ? [14, 20] : [20, 14];
+  mesh.quad([curtain, 0, a], [curtain, 0, b], [curtain, 4.2, b], [curtain, 4.2, a], M.blackPaint);
+  mesh.collider([Math.min(curtain, far), 0, 14], [Math.max(curtain, far), 4.2, 20]);
+}
+
+function addHouse(mesh, x, z, width, depth, height, walls, roof) {
+  const [x0, x1, z0, z1] = [x - width / 2, x + width / 2, z - depth / 2, z + depth / 2];
+
+  // Doors and windows are whole wall cells (0.5 m), so they need no geometry of their own
+  const facade = (hasDoor) => (column, row, columns) => {
+    const middle = Math.floor(columns / 2);
+    if (hasDoor && row < 4 && (column === middle || column === middle - 1)) return M.wood;
+    const windowRow = row === 2 || row === 3 || row === 7 || row === 8;
+    const fromEdge = Math.min(column, columns - 1 - column);
+    return windowRow && (fromEdge === 2 || fromEdge === 3) ? M.glass : walls;
+  };
+  const facesCentre = (side) => Math.sign(side) !== Math.sign(z);
+  mesh.quad([x0, 0, z1], [x1, 0, z1], [x1, height, z1], [x0, height, z1], facade(facesCentre(1)));
+  mesh.quad([x1, 0, z0], [x0, 0, z0], [x0, height, z0], [x1, height, z0], facade(facesCentre(-1)));
+  mesh.quad([x1, 0, z1], [x1, 0, z0], [x1, height, z0], [x1, height, z1], facade(false));
+  mesh.quad([x0, 0, z0], [x0, 0, z1], [x0, height, z1], [x0, height, z0], facade(false));
+  mesh.collider([x0, 0, z0], [x1, height, z1]);
+
+  // Gable roof with the ridge along x, overhanging a little along the same slope
+  const ridge = height + depth * 0.4;
+  const over = 0.4;
+  const eaves = height - over * 0.8;
+  const [ex0, ex1, ez0, ez1] = [x0 - over, x1 + over, z0 - over, z1 + over];
+  mesh.quad([ex0, eaves, ez1], [ex1, eaves, ez1], [ex1, ridge, z], [ex0, ridge, z], roof);
+  mesh.quad([ex1, eaves, ez0], [ex0, eaves, ez0], [ex0, ridge, z], [ex1, ridge, z], roof);
+  mesh.quad([x1, height, z1], [x1, height, z0], [x1, ridge, z], [x1, ridge, z], walls);
+  mesh.quad([x0, height, z0], [x0, height, z1], [x0, ridge, z], [x0, ridge, z], walls);
+}
+
+function addClockTower(mesh, x, z, width, height) {
+  const h = width / 2;
+  mesh.box([x - h, 0, z - h], [x + h, height, z + h], M.stone);
+
+  // Cube holding a clock face on each side
+  const f = h + 0.25;
+  const top = height + 2 * f;
+  mesh.box([x - f, height, z - f], [x + f, top, z + f], M.clockFace, M.stone);
+
+  // Pyramid roof
+  const e = f + 0.25;
+  const apex = [x, top + 1.6 * f, z];
+  const corners = [[x - e, top, z + e], [x + e, top, z + e], [x + e, top, z - e], [x - e, top, z - e]];
+  corners.forEach((corner, i) => mesh.quad(corner, corners[(i + 1) % 4], apex, apex, M.slate));
+  mesh.quad(corners[3], corners[2], corners[1], corners[0], M.slate);
+}
+
+function addLampPost(mesh, x, z) {
+  mesh.lathe(x, z, [[0.16, 0], [0.16, 0.3], [0.07, 0.4], [0.06, 3.4]], 8, M.blackPaint);
+  mesh.sphere(x, 3.65, z, 0.28, M.whitePaint, 10, 6);
+  mesh.collider([x - 0.15, 0, z - 0.15], [x + 0.15, 3.9, z + 0.15]);
+}
+
+function addTree(mesh, x, z, scale) {
+  const s = scale;
+  mesh.lathe(x, z, [[0.25 * s, 0], [0.18 * s, 2.2 * s]], 8, M.wood);
+  mesh.sphere(x, 3.4 * s, z, 1.6 * s, M.leaves, 12, 8);
+  mesh.sphere(x + 0.7 * s, 4.5 * s, z + 0.3 * s, 1.1 * s, M.leaves, 10, 6);
+  mesh.collider([x - 0.25 * s, 0, z - 0.25 * s], [x + 0.25 * s, 5 * s, z + 0.25 * s]);
+}
+
+export const FLAT_RADIUS = 72; // the hills start here, just outside the player's reach
+
+/** Rolling hills around the village with a few pines on them. Nobody can walk there. */
+export function buildHills() {
+  const mesh = new MeshBuilder();
+  const height = (x, z) => {
+    const r = Math.hypot(x, z);
+    const t = Math.min(1, Math.max(0, (r - FLAT_RADIUS) / 130));
+    const ramp = t * t * (3 - 2 * t);
+    const bumps =
+      Math.sin(x * 0.021 + 1.3) * Math.cos(z * 0.026 - 0.6) +
+      0.5 * Math.sin(x * 0.047 - z * 0.038 + 2.1) +
+      0.3 * Math.sin(x * 0.09 + z * 0.075);
+    return ramp * (22 + 13 * bumps) - 0.15; // starts slightly below the flat ground
+  };
+  const at = (k, segments, r) => {
+    const angle = (k / segments) * 2 * Math.PI;
+    const [x, z] = [r * Math.cos(angle), r * Math.sin(angle)];
+    return [x, height(x, z), z];
+  };
+  const segments = 128;
+  for (let r = FLAT_RADIUS - 1; r < 300; r *= 1.055) {
+    const outer = r * 1.055;
+    for (let k = 0; k < segments; k++) {
+      const [a, b] = [at(k + 1, segments, outer), at(k, segments, outer)];
+      mesh.quad(a, b, at(k, segments, r), at(k + 1, segments, r), M.hills, Infinity);
+    }
+  }
+  for (let i = 0; i < 110; i++) {
+    // Golden angle steps scatter the trees evenly without looking like a grid
+    const angle = i * 2.39996;
+    const r = 84 + 110 * ((i * 0.618034) % 1);
+    const [x, z] = [r * Math.cos(angle), r * Math.sin(angle)];
+    const y = height(x, z) - 0.5;
+    const s = 1.3 + 0.6 * Math.sin(i * 1.7);
+    mesh.lathe(x, z, [[0.3 * s, y], [0.3 * s, y + 1.5 * s]], 5, M.wood, 3);
+    mesh.lathe(x, z, [[1.7 * s, y + 1.4 * s], [0, y + 6.5 * s]], 7, M.leaves, 3);
+  }
+  return mesh;
+}
+
+/** Disc of rings, dense in the middle. It follows the player; the shader paints it by position. */
+export function buildGround(segments = 128) {
+  const mesh = new MeshBuilder();
+  const radii = [0];
+  for (let r = 0.25; r < 160; r += Math.max(0.25, r * 0.08)) radii.push(r);
+  const at = (k, r) => {
+    const angle = (k / segments) * 2 * Math.PI;
+    return [r * Math.cos(angle), 0, r * Math.sin(angle)];
+  };
+  for (let i = 0; i + 1 < radii.length; i++) {
+    for (let k = 0; k < segments; k++) {
+      const [inner, outer] = [radii[i], radii[i + 1]];
+      mesh.quad(at(k + 1, outer), at(k, outer), at(k, inner), at(k + 1, inner), M.grass, Infinity);
+    }
+  }
+  return mesh;
+}

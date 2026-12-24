@@ -1,0 +1,10 @@
+# Lightspeed
+
+Walk around a small village where you choose the speed of light. See [PLAN.md](PLAN.md) for the physics and the roadmap.
+
+- Run: `npm start`, then open <http://localhost:8000>. There is no build step and nothing to install.
+- Test: `npm test`
+- Deploy: push to `main`. The workflow publishes to <https://1danielcoelho.github.io/Lightspeed/>.
+
+`vendor/three.min.js` is three.js 0.188.0, made from the npm package with
+`bun build build/three.module.js --minify --outfile three.min.js`.

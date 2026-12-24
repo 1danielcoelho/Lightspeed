@@ -1,0 +1,172 @@
+// Everything that moves. Each motion is an explicit function of a single phase, evaluated in
+// the vertex shader. That lets phase 4 ask where any vertex was at any earlier moment.
+
+import { MeshBuilder } from './mesh.js';
+import { CAROUSEL, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
+
+export const SLIDE_X = 0; // phase is a distance in metres
+export const TURN_Y = 1; // phase is an angle; vertices are relative to the pivot
+export const TURN_Z = 2;
+
+const TAU = 2 * Math.PI;
+const TRAM_LENGTH = 10;
+const TRAM_RANGE = (TRAM.shedStart + TRAM.shedEnd) / 2 + 0.3; // fully behind the curtains
+
+export class Movers {
+  constructor() {
+    this.mesh = new MeshBuilder();
+    // {kind, pivot, speed, radius, strides, phase, reach}. `speed` in m/s is measured at
+    // `radius`; `reach` is how far the object's fastest point moves per unit of phase.
+    this.motions = [];
+
+    this.addTram(TRAM.tracks[0], 1, M.redPaint, -20);
+    this.addTram(TRAM.tracks[1], -1, M.yellowPaint, 25);
+    this.addWindmill(WINDMILL);
+    this.addCarousel(CAROUSEL);
+
+    const walkers = [
+      // [loop centre x, z, loop radius, direction, start, clothes, trousers]
+      [0, 0, 11.4, 1, 0.3, M.redPaint, M.slate],
+      [0, 0, 11.4, 1, 0.42, M.bluePaint, M.wood],
+      [0, 0, 12.1, -1, 2.6, M.greenPaint, M.slate],
+      [0, 0, 11.7, 1, 4.4, M.yellowPaint, M.blackPaint],
+      [0, 0, 3.2, -1, 1.0, M.whitePaint, M.slate],
+      [6.5, 2, 2.2, 1, 0.0, M.greenPaint, M.wood],
+      [6.5, 2, 2.2, 1, 3.1, M.redPaint, M.blackPaint],
+      [17, 4, 2.2, -1, 0.8, M.yellowPaint, M.slate],
+      [0, -16.5, 1.8, 1, 2.0, M.bluePaint, M.blackPaint],
+      [3, 22, 1.4, -1, 5.0, M.whitePaint, M.wood],
+    ];
+    for (const walker of walkers) this.addWalker(...walker);
+    this.measureReach();
+  }
+
+  measureReach() {
+    const { positions, motions, swings } = this.mesh;
+    motions.forEach((index, i) => {
+      const motion = this.motions[index];
+      const [x, y, z] = positions.slice(3 * i, 3 * i + 3);
+      const [amplitude, pivotHeight] = swings.slice(2 * i, 2 * i + 2);
+      const arm = { [SLIDE_X]: 1, [TURN_Y]: Math.hypot(x, z), [TURN_Z]: Math.hypot(x, y) }[motion.kind];
+      const limb = Math.abs(amplitude) * motion.strides * Math.hypot(y - pivotHeight, z);
+      motion.reach = Math.max(motion.reach, arm + limb);
+    });
+  }
+
+  /** Advance every motion by `dt` seconds of village time. */
+  update(dt, c) {
+    for (const motion of this.motions) {
+      // Cap the fastest point (a sail tip, a swinging foot) below c, and the rest follows
+      const fastest = (motion.speed / motion.radius) * motion.reach;
+      motion.phase += (fastest / Math.sqrt(1 + (fastest / c) ** 2) / motion.reach) * dt;
+      const range = motion.kind === SLIDE_X ? TRAM_RANGE : TAU / 2;
+      if (motion.phase > range) motion.phase -= 2 * range;
+      if (motion.phase < -range) motion.phase += 2 * range;
+    }
+  }
+
+  begin(motion) {
+    this.mesh.motion = this.motions.length;
+    this.motions.push({ strides: 0, radius: 1, phase: 0, reach: 0, ...motion });
+  }
+
+  addTram(z, direction, paint, phase) {
+    this.begin({ kind: SLIDE_X, pivot: [0, 0, z], speed: 12 * direction, phase });
+    const [mesh, half, side] = [this.mesh, TRAM_LENGTH / 2, 1.1];
+    mesh.box([-half + 0.3, 0.12, -0.9], [half - 0.3, 0.5, 0.9], M.blackPaint, M.blackPaint, false);
+    const wall = (column, row, columns) => {
+      const door = column === 9 || column === 10;
+      const pillar = column % 4 === 0 || column === columns - 1;
+      return row >= 2 && row <= 3 && !pillar ? M.glass : door ? M.slate : paint;
+    };
+    const [y0, y1] = [0.5, 3.0];
+    mesh.quad([-half, y0, side], [half, y0, side], [half, y1, side], [-half, y1, side], wall);
+    mesh.quad([half, y0, -side], [-half, y0, -side], [-half, y1, -side], [half, y1, -side], wall);
+    const front = (column, row) => (row >= 2 && row <= 3 ? M.glass : paint);
+    mesh.quad([half, y0, side], [half, y0, -side], [half, y1, -side], [half, y1, side], front);
+    mesh.quad([-half, y0, -side], [-half, y0, side], [-half, y1, side], [-half, y1, -side], front);
+    mesh.box([-half, y1, -side], [half, y1 + 0.15, side], M.whitePaint, M.whitePaint, false);
+    // A clock on the roof, readable from both sides of the street
+    mesh.box([-0.7, y1 + 0.15, -0.3], [0.7, y1 + 1.55, 0.3], M.blackPaint, M.blackPaint, false);
+    const [low, high] = [y1 + 0.2, y1 + 1.5];
+    mesh.quad([-0.65, low, 0.32], [0.65, low, 0.32], [0.65, high, 0.32], [-0.65, high, 0.32], M.clockFace);
+    mesh.quad([0.65, low, -0.32], [-0.65, low, -0.32], [-0.65, high, -0.32], [0.65, high, -0.32], M.clockFace);
+  }
+
+  addWindmill({ x, z, axisY, reach }) {
+    this.begin({ kind: TURN_Z, pivot: [x, axisY, z + 2.3], speed: 5, radius: reach });
+    const mesh = this.mesh;
+    mesh.box([-0.2, -0.2, -0.9], [0.2, 0.2, 0.2], M.wood, M.wood, false);
+    for (let i = 0; i < 4; i++) {
+      const [cos, sin] = [Math.cos((i * TAU) / 4), Math.sin((i * TAU) / 4)];
+      mesh.transform = ([px, py, pz]) => [px * cos - py * sin, px * sin + py * cos, pz];
+      mesh.box([-0.08, 0, -0.08], [0.08, reach, 0.08], M.wood, M.wood, false);
+      // Sail made of slats, so that bending is easy to see
+      const sail = (column, row) => (row % 2 ? M.whitePaint : M.redPaint);
+      mesh.quad([0.08, 1, 0], [1.2, 1, 0], [1.2, reach, 0], [0.08, reach, 0], sail);
+    }
+    mesh.transform = (point) => point;
+  }
+
+  addCarousel({ x, z, radius }) {
+    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 2.5, radius });
+    const mesh = this.mesh;
+    mesh.lathe(0, 0, [[radius, 0.22], [radius, 0.32], [0, 0.32]], 24, M.wood);
+    mesh.lathe(0, 0, [[0.35, 0.32], [0.35, 3.1]], 10, M.yellowPaint);
+    for (let k = 0; k < 24; k++) {
+      // Striped roof
+      const [a, b] = [(k / 24) * TAU, ((k + 1) / 24) * TAU];
+      const edge = (angle, y) => [(radius + 0.2) * Math.cos(angle), y, (radius + 0.2) * Math.sin(angle)];
+      const paint = k % 2 ? M.redPaint : M.whitePaint;
+      mesh.quad(edge(b, 3), edge(a, 3), [0, 4.3, 0], [0, 4.3, 0], paint);
+      mesh.quad(edge(b, 2.75), edge(a, 2.75), edge(a, 3), edge(b, 3), paint);
+    }
+    const paints = [M.whitePaint, M.bluePaint, M.blackPaint, M.redPaint, M.greenPaint];
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * TAU;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      mesh.transform = ([px, py, pz]) => [px * cos + pz * sin, py, -px * sin + pz * cos];
+      const r = radius - 0.7;
+      mesh.lathe(r, 0, [[0.04, 0.32], [0.04, 3]], 6, M.yellowPaint);
+      if (i === 0) {
+        // One place holds a clock instead of a horse
+        mesh.box([r - 0.1, 0.9, -0.7], [r + 0.55, 2.3, 0.7], M.blackPaint, M.blackPaint, false);
+        mesh.quad([r + 0.57, 0.95, 0.65], [r + 0.57, 0.95, -0.65], [r + 0.57, 2.25, -0.65], [r + 0.57, 2.25, 0.65], M.clockFace);
+        continue;
+      }
+      // Horses face -z, the direction of travel
+      const paint = paints[i - 1];
+      mesh.box([r - 0.17, 0.95, -0.5], [r + 0.17, 1.35, 0.5], paint, paint, false);
+      mesh.box([r - 0.1, 1.25, -0.72], [r + 0.1, 1.85, -0.42], paint, paint, false);
+      mesh.box([r - 0.09, 1.65, -1.0], [r + 0.09, 1.87, -0.6], paint, paint, false);
+      for (const [lx, lz] of [[-0.11, -0.4], [0.11, -0.4], [-0.11, 0.4], [0.11, 0.4]]) {
+        mesh.box([r + lx - 0.05, 0.5, lz - 0.05], [r + lx + 0.05, 0.95, lz + 0.05], paint, paint, false);
+      }
+    }
+    mesh.transform = (point) => point;
+  }
+
+  /** Walking in a circle is just turning about its centre, plus swinging limbs. */
+  addWalker(x, z, radius, direction, phase, shirt, trousers) {
+    const strideLength = 1.5;
+    const strides = Math.round((TAU * radius) / strideLength); // whole number, so the loop is seamless
+    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 1.3 * direction, radius, strides, phase });
+    const mesh = this.mesh;
+    // Positive turns move towards -z, so that is where a clockwise walker faces
+    mesh.transform = ([px, py, pz]) => [radius + px * direction, py, pz * direction];
+    const part = (min, max, material) => mesh.box(min, max, material, material, false);
+
+    const [hip, shoulder] = [0.85, 1.4];
+    for (const side of [-1, 1]) {
+      mesh.swing = [0.5 * side, hip];
+      part([side * 0.11 - 0.08, 0.02, -0.09], [side * 0.11 + 0.08, hip, 0.09], trousers);
+      mesh.swing = [-0.45 * side, shoulder];
+      part([side * 0.29 - 0.06, 0.8, -0.06], [side * 0.29 + 0.06, shoulder, 0.06], shirt);
+    }
+    mesh.swing = [0, 0];
+    part([-0.22, hip, -0.12], [0.22, 1.45, 0.12], shirt);
+    part([-0.12, 1.48, -0.13], [0.12, 1.76, 0.12], M.skin);
+    part([-0.13, 1.7, -0.11], [0.13, 1.8, 0.14], M.wood); // hair
+    mesh.transform = (point) => point;
+  }
+}
