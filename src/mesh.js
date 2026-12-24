@@ -21,6 +21,7 @@ export class MeshBuilder {
     this.detail = 1; // splits every cell into detail x detail
     this.swing = [0, 0];
     this.transform = (point) => point;
+    this.normalAt = null; // position => normal, for smooth shapes
   }
 
   /**
@@ -46,8 +47,9 @@ export class MeshBuilder {
           for (let i = 0; i < side; i++) {
             const u = (column + i / splits) / columns;
             const v = (row + j / splits) / rows;
-            this.positions.push(...point(u, v));
-            this.normals.push(...n);
+            const p = point(u, v);
+            this.positions.push(...p);
+            this.normals.push(...(this.normalAt ? normalize(this.normalAt(p)) : n));
             this.uvs.push(u * 2 - 1, v * 2 - 1);
             this.materials.push(id);
             this.motions.push(this.motion);
@@ -72,7 +74,10 @@ export class MeshBuilder {
     if (solid) this.collider([x0, y0, z0], [x1, y1, z1]);
   }
 
-  /** Surface of revolution around a vertical axis. `profile` is [[radius, y], ...] upwards. */
+  /**
+   * Surface of revolution around a vertical axis. `profile` is [[radius, y], ...] upwards.
+   * `material` is an id, or a function (segment, band) => id.
+   */
   lathe(x, z, profile, segments, material, maxEdge = MAX_EDGE) {
     const at = (k, [r, y]) => {
       const angle = (k / segments) * 2 * Math.PI;
@@ -82,8 +87,9 @@ export class MeshBuilder {
       // Start from the wider ring so that `quad` gets a usable first edge
       const [low, high] = [profile[i], profile[i + 1]];
       for (let k = 0; k < segments; k++) {
-        if (low[0] > 0) this.quad(at(k + 1, low), at(k, low), at(k, high), at(k + 1, high), material, maxEdge);
-        else this.quad(at(k, high), at(k + 1, high), at(k + 1, low), at(k, low), material, maxEdge);
+        const id = typeof material === 'function' ? material(k, i) : material;
+        if (low[0] > 0) this.quad(at(k + 1, low), at(k, low), at(k, high), at(k + 1, high), id, maxEdge);
+        else this.quad(at(k, high), at(k + 1, high), at(k + 1, low), at(k, low), id, maxEdge);
       }
     }
   }

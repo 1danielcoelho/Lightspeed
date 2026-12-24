@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Movers, SLIDE_X, TURN_Y } from '../src/movers.js';
+import { BOUNCE, Movers, SLIDE_X, TURN_Y } from '../src/movers.js';
 import { buildHills, buildVillage } from '../src/village.js';
 
-// Same as move() in the vertex shader
-function place([x, y, z], [amplitude, pivotHeight], motion, phase) {
+// Same as place() in the vertex shader
+function place([x, y, z], [amplitude, pivotHeight], motion, phase, c) {
   const a = amplitude * Math.sin(phase * motion.strides);
   const [dy, dz] = [y - pivotHeight, z];
   if (amplitude) [y, z] = [pivotHeight + dy * Math.cos(a) - dz * Math.sin(a), dy * Math.sin(a) + dz * Math.cos(a)];
   const [cos, sin] = [Math.cos(phase), Math.sin(phase)];
   if (motion.kind === SLIDE_X) return [x + phase, y, z];
+  if (motion.kind === BOUNCE) {
+    const t = phase - Math.floor(phase);
+    const beta = (4 * motion.height * (1 - 2 * t) * motion.rate) / c;
+    return [x, y * Math.sqrt(1 - beta * beta) + 4 * motion.height * t * (1 - t), z];
+  }
   if (motion.kind === TURN_Y) return [z * sin + x * cos, y, z * cos - x * sin];
   return [x * cos - y * sin, x * sin + y * cos, z];
 }
@@ -26,7 +31,7 @@ test('no part of any mover reaches light speed, limbs included', () => {
         const motion = movers.motions[index];
         const point = positions.slice(3 * i, 3 * i + 3);
         const swing = swings.slice(2 * i, 2 * i + 2);
-        const [p, q] = [before[index], motion.phase].map((phase) => place(point, swing, motion, phase));
+        const [p, q] = [before[index], motion.phase].map((phase) => place(point, swing, motion, phase, c));
         const speed = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / dt;
         assert.ok(speed < c, `motion ${index} moves at ${speed} with c = ${c}`);
       });

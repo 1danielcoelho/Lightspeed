@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MeshBuilder } from '../src/mesh.js';
 import { SLIDE_X } from '../src/movers.js';
-import { Triangles, lorentzMatrix, trace, viewPath } from './reference/tracer.js';
+import { Triangles, dopplerFactor, lorentzMatrix, trace, viewPath } from './reference/tracer.js';
 
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) < tolerance, `${message}: ${a} vs ${b}`);
 
@@ -56,5 +56,21 @@ test('a cube flying past looks rotated by asin(v/c) (Terrell)', () => {
     }
     near(widths.back / (2 * half), beta, 0.01, 'visible width of the rear face');
     near(widths.side / (2 * half), Math.sqrt(1 - beta * beta), 0.01, 'width of the side');
+  }
+});
+
+test('Doppler factors match the textbook', () => {
+  for (const beta of [0.3, 0.9]) {
+    const gamma = 1 / Math.sqrt(1 - beta * beta);
+    const scenery = { motion: -1 };
+    const matrix = lorentzMatrix([beta, 0, 0]);
+    near(dopplerFactor([1, 0, 0], matrix, scenery, []), Math.sqrt((1 + beta) / (1 - beta)), 1e-9, 'ahead');
+    near(dopplerFactor([-1, 0, 0], matrix, scenery, []), Math.sqrt((1 - beta) / (1 + beta)), 1e-9, 'behind');
+    near(dopplerFactor([0, 1, 0], matrix, scenery, []), 1 / gamma, 1e-9, 'sideways');
+    // Something moving past a camera at rest shows pure time dilation
+    const motion = { kind: SLIDE_X, phase: 0, strides: 0 };
+    const body = { index: 0, motion, rate: beta, swing: [0, 0] };
+    const hit = { motion: 0, swing: [0, 0], s: 5, position: [0, 0, 0] };
+    near(dopplerFactor([0, 0, -1], lorentzMatrix([0, 0, 0]), hit, [body]), 1 / gamma, 1e-6, 'passing');
   }
 });

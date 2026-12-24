@@ -27,9 +27,13 @@
     view.camera.fov = (Math.atan((Math.tan((FOV * Math.PI) / 360) * HEIGHT) / WIDTH) * 360) / Math.PI;
     view.camera.updateProjectionMatrix();
     view.renderer.setRenderTarget(target);
-    view.draw(player, 0, c, effects);
-    const pixels = new Float32Array(WIDTH * HEIGHT * 4);
-    view.renderer.readRenderTargetPixels(target, 0, 0, WIDTH, HEIGHT, pixels);
+    const pixels = new Float32Array(WIDTH * HEIGHT * 8); // positions, then Doppler factors
+    for (const mode of [1, 2]) {
+      view.uniforms.uCheck.value = mode;
+      view.draw(player, 0, c, effects);
+      const half = pixels.subarray((mode - 1) * WIDTH * HEIGHT * 4, mode * WIDTH * HEIGHT * 4);
+      view.renderer.readRenderTargetPixels(target, 0, 0, WIDTH, HEIGHT, half);
+    }
     let text = '';
     const bytes = new Uint8Array(pixels.buffer);
     for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));

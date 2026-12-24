@@ -2,12 +2,13 @@
 
 import * as THREE from 'three';
 import { formatFraction, formatSpeed } from './format.js';
-import { TRAM_RANGE } from './movers.js';
+import { BOUNCE, TRAM_RANGE } from './movers.js';
 import {
   SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
   worldVertex,
 } from './shader.js';
-import { MATERIALS } from './village.js';
+import { buildLookup } from './spectrum.js';
+import { Exposure } from './exposure.js';
 
 const SHADOW_MAP_SIZE = 4096;
 const SHADOW_MAP_RADIUS = 64; // m, covers the village and the tram sheds
@@ -24,7 +25,14 @@ export class View {
 
     const { motions } = movers;
     this.uniforms = {
-      uPalette: { value: MATERIALS.map(([, rgb]) => new THREE.Vector3(...rgb)) },
+      uSpectra: { value: null },
+      uDoppler: { value: true },
+      uBeaming: { value: true },
+      uExposure: { value: 1 },
+      uAdaptation: { value: 0 },
+      uUsual: { value: 1 },
+      uCorrection: { value: 1 },
+      uCheck: { value: 1 },
       uBeta: { value: new THREE.Vector3() },
       uGamma: { value: 1 },
       uDelay: { value: true },
@@ -37,6 +45,14 @@ export class View {
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
     };
+
+    const lookup = buildLookup();
+    this.exposure = new Exposure(lookup);
+    this.uniforms.uSpectra.value = new THREE.DataTexture(
+      lookup.data, lookup.width, lookup.height, THREE.RGBAFormat, THREE.FloatType,
+    );
+    this.uniforms.uSpectra.value.needsUpdate = true;
+    this.uniforms.uUsual.value = this.exposure.usual;
 
     const villageGeometry = toGeometry(village);
     const moversGeometry = toGeometry(movers.mesh);
@@ -138,7 +154,8 @@ export class View {
   }
 
   /** `time` is what the village clocks show, in s. `effects` holds the on/off switches. */
-  draw(player, time, c, { contraction, delay }) {
+  draw(player, time, c, effects) {
+    const { contraction, delay } = effects;
     this.camera.position.set(...player.eye);
     this.camera.rotation.set(player.pitch, player.yaw, 0);
 
@@ -147,6 +164,8 @@ export class View {
     uniforms.uGamma.value = player.gamma(c);
     uniforms.uContraction.value = contraction;
     uniforms.uDelay.value = delay;
+    uniforms.uDoppler.value = effects.doppler;
+    uniforms.uBeaming.value = effects.beaming;
 
     // Clocks wrap after 12 hours. Small numbers keep the second hand precise.
     const reading = (t) => ((t % 43200) + 43200) % 43200;
@@ -156,12 +175,28 @@ export class View {
       const trip = Math.sign(m.speed) * (m.lap - (delay ? 0 : 1)) * 2 * TRAM_RANGE;
       const phase = m.phase + (m.lap === null ? 0 : trip);
       const beta = m.rate / c;
-      uniforms.uPhase.value[i].set(phase, m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
+      uniforms.uPhase.value[i].set(phase, m.kind === BOUNCE ? m.height : m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
       uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c);
     });
     const tram = Math.abs(this.movers.motions[0].rate);
     this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Adapt to the brightness of the view. `stops` is the user's correction. */
+  adapt(dt, player, c, effects, automatic, stops) {
+    const beta = player.velocity(c).map((v) => v / c);
+    const directions = [];
+    for (let x = -0.9; x < 1; x += 0.225) {
+      for (let y = -0.9; y < 1; y += 0.3) {
+        const d = new THREE.Vector3(x, y, 0.5).unproject(this.camera).sub(this.camera.position);
+        directions.push(d.normalize().toArray());
+      }
+    }
+    const value = this.exposure.update(dt, directions, beta, player.gamma(c), effects);
+    this.uniforms.uExposure.value = automatic ? value : 1;
+    this.uniforms.uAdaptation.value = automatic ? 0.45 : 0;
+    this.uniforms.uCorrection.value = 2 ** stops;
   }
 
   /** The display on the side of the trams. */

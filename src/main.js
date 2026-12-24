@@ -78,6 +78,8 @@ view.renderer.setAnimationLoop(() => {
   const villageDt = player.update(dt, readInput(), c, effects.dilation);
   movers.update(villageDt, c, effects.dilation);
   time += elapsed - dt + villageDt;
+  const { adaptation, exposure } = ui.settings;
+  view.adapt(elapsed, player, c, effects, adaptation, exposure);
   view.draw(player, time, c, effects);
   ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c));
 });

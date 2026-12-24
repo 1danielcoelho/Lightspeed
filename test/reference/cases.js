@@ -8,7 +8,7 @@ export const WIDTH = 400;
 export const HEIGHT = 225;
 export const FOV = 100; // horizontal
 
-const on = { contraction: true, delay: true };
+const on = { contraction: true, delay: true, doppler: true, beaming: true };
 const plaza = [5, 0, 10.5];
 export const CASES = {
   'standing, fast light': { at: plaza, yaw: 0.15, run: [0, 0, 0], c: 1e6 },
@@ -20,9 +20,10 @@ export const CASES = {
   'sideways at 0.89c': { at: plaza, yaw: 0.15, run: [10, 0, 0], c: 5 },
   'backward at 0.89c': { at: [2, 0, -6], yaw: 0, run: [0, 0, 10], c: 5 },
   'backward at 0.995c': { at: [2, 0, -6], yaw: 0, run: [0, 0, 10], c: 1 },
+  'cube and ball, c = 3': { at: [5.5, 0, 9.5], yaw: 0.05, run: [2, 0, -3], c: 3, t: 2.1 },
   'jumping by the trams at 0.89c': { at: [-20, 1, 13.9], yaw: -1.8, run: [9, 4, 0], c: 5, t: 3 },
   'contraction only, 0.89c': {
-    at: plaza, yaw: 0.15, run: [0, 0, -10], c: 5, effects: { contraction: true, delay: false },
+    at: plaza, yaw: 0.15, run: [0, 0, -10], c: 5, effects: { ...on, delay: false },
   },
 };
 

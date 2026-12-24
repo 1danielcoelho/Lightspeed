@@ -55,7 +55,7 @@ Colour always uses the true light-cone direction, so the colour switches don't d
 
 ### Doppler colour: precomputed spectral rendering
 
-RGB can't be shifted, because it says nothing about the light outside the visible range. So nothing in the scene has an RGB colour. There are about 15 materials, and each has a full reflectance curve from ultraviolet to infrared.
+RGB can't be shifted, because it says nothing about the light outside the visible range. So nothing in the scene has an RGB colour. Every material has a full reflectance curve from ultraviolet to infrared.
 
 What a surface sends out is a sum of three parts, each with a known spectrum:
 
@@ -65,17 +65,28 @@ What a surface sends out is a sum of three parts, each with a known spectrum:
 
 For each part, material and Doppler factor `D`, we shift the whole spectrum, integrate it against the eye's response curves and store the resulting colour. That gives one small texture: materials down, `D` across. It's computed once at startup, and each pixel then needs only a few texture reads. Lighting and blends between materials stay exact because light adds linearly.
 
-So this is true spectral rendering, limited only by how good the input curves are. Sources to use: USGS and ECOSTRESS measured reflectances, and the ASTM G173 solar spectrum. Paints may need approximated curves.
+So this is true spectral rendering, limited only by how good the input curves are:
 
-Things this should show that an RGB shift can't:
+- **Reflectances** are measured ones from the USGS spectral library, version 7. Skin and glass are drawn by hand.
+- **Sunlight and sky light** on the ground are the measured-atmosphere ASTM G173 spectra.
+- **The sky** itself is that sunlight scattered by air and haze, plus a faint heat glow.
+
+`tools/make-spectra.py` turns the downloads into `src/spectra-data.js` and lists the exact sources.
+
+Things this shows that an RGB shift can't:
 
 - **Grass and trees light up when you run at them.** Leaves reflect far more near-infrared than green light.
 - **Things behind you go properly dark.** They shift in from the ultraviolet, where the ozone layer has already removed most sunlight.
+- **Coloured rings ahead of you from about 0.75c.** Water vapour in the air removes bands of infrared sunlight. At speed those gaps move through the visible range, one after the other. With the sunlight from above the atmosphere the rings disappear and only blue is left.
 - **Heat becomes visible.** At `D` = 20, a surface at 300 K looks like one at 6000 K.
 
 ### Beaming
 
-Total brightness scales as `D^4`. Straight ahead that is about 9x at 0.5c, 80x at 0.8c, 360x at 0.9c and 160,000x at 0.995c, with the inverse behind you. This needs tone mapping, done at the end of the same shader to avoid an extra pass, plus an exposure control so the view stays readable.
+Total brightness scales as `D^4`. Straight ahead that is about 9x at 0.5c, 80x at 0.8c, 360x at 0.9c and 160,000x at 0.995c, with the inverse behind you. No screen can show that range, so three things keep the view readable:
+
+- **Tone mapping** at the end of the same shader, which avoids an extra pass.
+- **Eyes that adapt,** on by default. The overall exposure follows the brightness of the view, and each part of the view is also adjusted a little on its own. This changes brightness only, never hue, and does nothing at rest.
+- **A brightness slider** on top. With adaptation off, you see the raw `D^4`.
 
 The two colour switches split the effect cleanly: Doppler alone shifts the spectrum but keeps its total power, and beaming alone applies the `D^4`.
 
@@ -100,6 +111,9 @@ All motion is an explicit function of time, so the shader can evaluate any past 
 - Lighting is a fixed sun. Static shadows are baked into a depth map once at startup and looked up by a surface's position in the village, so distortion can't detach them.
 - Moving things cast a shadow on the ground only, as if sunlight arrived instantly. They don't shade each other or the houses.
 - Rotating objects follow their village-frame paths and aren't contracted, since a rigid spinning body isn't well defined in relativity.
+- Moving things are lit as if they were at rest.
+- Sky light counts double, to stand in for light bouncing between surfaces.
+- The sun's disc is drawn about 1000 times too dim, since a screen can't show it anyway.
 - Gravity is a plain downward acceleration. Sound is ordinary.
 
 ## 3. Scene
@@ -110,6 +124,7 @@ A village square about 60 m across, with each piece there to show something:
 - **Eight clock towers:** delay, dilation and simultaneity.
 - **Two trams running straight through, between two tunnels:** contraction and Terrell rotation while you stand still.
 - **A windmill and a carousel:** bent spokes from light delay.
+- **A cube turning on its corner and a bouncing striped ball** in the square: simple shapes that are easy to compare with textbook pictures. A sphere should always have a round outline.
 - **A few blocky villagers** walking loops, plus trees and lamp posts.
 - **Hills with pines** beyond the player's reach, for a horizon.
 - **Sky** drawn per pixel, so it gets aberration, Doppler and beaming with no mesh.
@@ -136,7 +151,7 @@ The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) 
 
 **HUD:** current speed in m/s and as a fraction of c, gamma, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
 
-**Options:** speed of light, field of view, the five switches, exposure, mouse sensitivity, crosshair, sound.
+**Options:** speed of light, field of view, the five switches, brightness and eye adaptation, mouse sensitivity, crosshair, sound.
 
 **Crosshair:** a small fixed dot, on by default, as a visual anchor against motion sickness.
 
@@ -146,7 +161,7 @@ The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) 
 
 The demo moves vertices. The reference works the opposite way round, so the two can't share the same mistake:
 
-1. **Reference ray tracer** (Node, offline, slow). For each pixel, take the view ray in the camera's frame, transform it into the village frame, and follow it back in time until it hits something. Moving objects are tested in their own rest frame, where they are ordinary boxes and spheres. No vertices, no subdivision, no emission-time solver, and colour is integrated over the full spectrum per pixel. This is the definition of what a camera records.
+1. **Reference ray tracer** (Node, offline, slow). For each pixel, take the view ray in the camera's frame, transform it into the village frame, and follow it back in time until it hits something. Moving objects are tested in their own rest frame, where they are ordinary boxes and spheres. No vertices, no subdivision, no emission-time solver. This is the definition of what a camera records.
 2. **Image comparison.** A script renders the same viewpoint in the real page and in the ray tracer, then reports the difference per pixel. Several poses and speeds, standing and running, with the tram passing. What should remain is thin differences along edges, shrinking as the mesh gets finer.
 3. **Known results from the literature,** in case both renderers share a wrong assumption:
    - a sphere always has a circular outline, at any speed
@@ -157,9 +172,9 @@ The demo moves vertices. The reference works the opposite way round, so the two 
    - at `D` = 1 the image matches the ordinary renderer
 4. **Side by side** with published relativistic renders and MIT's OpenRelativity, by eye only.
 
-The unit tests run on every deploy. The image comparison (`npm run compare`) runs locally, since it needs a GPU. Instead of colours it compares which point of which object each pixel sees, so errors come out in pixels.
+The unit tests run on every deploy. The image comparison (`npm run compare`) runs locally, since it needs a GPU. It compares which point of which object each pixel sees, so errors come out in pixels, and the Doppler factor there. Colour follows from those two through the lookup texture, which the unit tests compare with a full integration over the spectrum.
 
-Results at 400 x 225, with the desktop mesh: at most 0.85 % of the image is off by more than a pixel in any case, and that worst case is looking backward at 0.995c.
+Results at 400 x 225, with the desktop mesh: at most 0.85 % of the image is off by more than a pixel in any case, and that worst case is looking backward at 0.995c. The Doppler factor is within 0.21 % for 99 % of the pixels in every case.
 
 That worst case also shows that the remaining error is the mesh and not the physics, because it vanishes as the mesh gets finer:
 
@@ -193,8 +208,11 @@ src/
   view.js          three.js setup, shadow bake, drawing
   shader.js        vertex and fragment code
   ui.js            HUD and options
-  spectrum.js      (phase 3) material spectra and lookup texture
+  spectrum.js      what every material looks like at every Doppler shift
+  spectra-data.js  measured spectra, generated
+  exposure.js      eyes adapting to brightness
   audio.js         (phase 5)
+tools/             makes spectra-data.js from the downloaded measurements
 test/              Node tests
   reference/       reference ray tracer and image comparison
 ```
@@ -205,7 +223,7 @@ Each phase ends with something that runs.
 
 1. **Walkable village.** Built and published. Page, scene, desktop controls, collisions, HUD, crosshair, deploy workflow, landscape, shadows, and the moving objects from phase 4 without relativity.
 2. **Static distortion.** Built. Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
-3. **Colour.** Material spectra, lookup texture, beaming, tone mapping, exposure. *Done when:* colours match the reference's full spectral integration and the view stays readable at 0.9c.
+3. **Colour.** Built. Material spectra, lookup texture, beaming, tone mapping, exposure. *Done when:* colours match the reference's full spectral integration and the view stays readable at 0.9c.
 4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation. *Done when:* they match the reference and nothing jitters near c.
 5. **Mobile and polish.** Touch controls, sound, performance pass on a real phone.
 6. **Blog post,** with screenshots of the finished thing.
@@ -218,6 +236,6 @@ Phase 2 comes early because it carries the most risk.
 |---|---|
 | Visible kinks or cracks near the camera | Finer mesh there, walls extended below ground |
 | Solver precision on mobile GPUs | `highp` floats, camera-relative coordinates and times |
-| Extreme brightness range near c | Exposure control, optional reduced beaming strength |
+| Extreme brightness range near c | Eye adaptation, brightness slider |
 | Motion sickness | Smooth acceleration, no head bob, FOV setting |
 | Fullscreen gaps on phones | Touch controls that don't need it |

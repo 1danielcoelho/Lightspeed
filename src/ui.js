@@ -1,6 +1,6 @@
 // The panel with the readouts and the options.
 
-import { formatFraction, formatSpeed } from './format.js';
+import { formatFraction, formatSpeed, formatStops } from './format.js';
 
 const REAL_C = 299792458;
 const $ = (id) => document.getElementById(id);
@@ -12,7 +12,7 @@ const cToSlider = (c) => Math.sqrt(Math.log(c) / Math.log(REAL_C));
 
 export class UI {
   constructor(onChange) {
-    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true, effects: {} };
+    this.settings = { c: 20, fov: 100, sensitivity: 1, crosshair: true, exposure: 0, adaptation: true, effects: {} };
     this.onChange = onChange;
 
     $('c').value = cToSlider(this.settings.c);
@@ -29,9 +29,12 @@ export class UI {
     this.settings.fov = $('fov').valueAsNumber;
     this.settings.sensitivity = $('sensitivity').valueAsNumber;
     this.settings.crosshair = $('crosshair-toggle').checked;
-    for (const name of ['contraction', 'delay', 'dilation']) {
+    for (const name of ['contraction', 'delay', 'dilation', 'doppler', 'beaming']) {
       this.settings.effects[name] = $(name).checked;
     }
+    this.settings.exposure = $('exposure').valueAsNumber;
+    this.settings.adaptation = $('adaptation').checked;
+    $('exposure-value').textContent = formatStops(this.settings.exposure);
     $('c-value').textContent = formatSpeed(this.settings.c);
     $('fov-value').textContent = `${this.settings.fov}°`;
     $('sensitivity-value').textContent = this.settings.sensitivity.toFixed(1);

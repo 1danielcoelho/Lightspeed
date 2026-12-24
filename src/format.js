@@ -11,3 +11,8 @@ export function formatFraction(beta) {
   const scale = beta < 0.99 ? 100 : 10000;
   return `${(Math.floor(beta * scale) / scale).toFixed(beta < 0.99 ? 2 : 4)}c`;
 }
+
+/** Exposure in stops: each one doubles the brightness. */
+export function formatStops(stops) {
+  return stops === 0 ? 'normal' : `${stops > 0 ? '+' : '−'}${Math.abs(stops).toFixed(1)} stops`;
+}

@@ -1,14 +1,16 @@
-// All GLSL lives here. Colours are linear until toDisplay().
+// All GLSL lives here. Colours are linear until display().
 
-import { SIGN_LENGTH, SIGN_START, SLIDE_X, TURN_Y } from './movers.js';
-import { FLAT_RADIUS, MATERIALS, MATERIAL_ID, TRAM } from './village.js';
+import { BOUNCE, SIGN_LENGTH, SIGN_START, SLIDE_X, TURN_Y } from './movers.js';
+import { EMITTER_ROW, OCTAVES, PER_OCTAVE } from './spectrum.js';
+import { FLAT_RADIUS, MATERIAL_ID, TRAM } from './village.js';
 
 // Direction towards the sun, not normalized
 export const SUN_DIRECTION = [0.62, 0.75, 0.42];
 
-const defines = Object.entries(MATERIAL_ID)
-  .map(([name, id]) => `#define M_${name.toUpperCase()} ${id}`)
-  .join('\n');
+const defines = [
+  ...Object.entries(MATERIAL_ID).map(([name, id]) => `#define M_${name.toUpperCase()} ${id}`),
+  ...Object.entries(EMITTER_ROW).map(([name, row]) => `#define E_${name.toUpperCase()} ${row}`),
+].join('\n');
 
 const common = /* glsl */ `
 precision highp float;
@@ -58,6 +60,13 @@ vec3 toVillage(vec3 d) {
   else if (uDelay) d -= uBeta;
   return normalize(d);
 }
+
+// Frequency seen divided by frequency sent, for light arriving from village direction d and
+// sent by something moving with velocity u (in units of c)
+float dopplerFactor(vec3 d, vec3 u) {
+  float rest = sqrt(max(1.0 - dot(u, u), 1e-6));
+  return uGamma * (1.0 + dot(uBeta, d)) * rest / max(1.0 + dot(u, d), 1e-6);
+}
 `;
 
 // Variants: MOVING applies a motion to each vertex, SHADOW flattens the result onto the
@@ -69,6 +78,7 @@ in float material;
 out vec3 vWorld; // in the village, when the light left
 out vec3 vBody; // same, before any motion
 out vec3 vNormal;
+out vec3 vVelocity; // in units of c
 out vec2 vUv;
 out float vDelay;
 flat out int vMaterial;
@@ -82,7 +92,8 @@ uniform vec2 uClock;
 in float motion;
 in vec2 swing;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
-uniform vec4 uPhase[${motionCount}]; // phase now, limb swings per turn, phase per metre of delay, 1/gamma
+// phase now, limb swings per turn or height of bounce, phase per metre of delay, 1/gamma
+uniform vec4 uPhase[${motionCount}];
 uniform vec2 uMotionClock[${motionCount}];
 
 vec3 flatten(vec3 p) {
@@ -109,6 +120,12 @@ vec3 place(int i, float delay, inout vec3 n) {
   if (kind == ${SLIDE_X}) {
     if (uContraction) p.x *= uPhase[i].w;
     p.x += phase;
+  } else if (kind == ${BOUNCE}) {
+    float height = uPhase[i].y;
+    float t = fract(phase);
+    float speed = 4.0 * height * (1.0 - 2.0 * t) * uPhase[i].z;
+    if (uContraction) p.y *= sqrt(1.0 - speed * speed);
+    p.y += 4.0 * height * t * (1.0 - t);
   } else {
     mat2 turn = rotation(phase);
     if (kind == ${TURN_Y}) {
@@ -145,11 +162,12 @@ float findDelay(int i) {
     return (sqrt(u * u * r.x * r.x + rest * dot(r, r)) - u * r.x) / rest;
   }
 
-  // Anything turning stays within an arm's length of its pivot, which brackets the solution.
+  // Anything else stays within an arm's length of its pivot, which brackets the solution.
   // Plain Newton iteration can diverge here, hence bisection and then the Illinois method.
-  vec3 centre = flatten(uPivot[i].xyz) - cameraPosition;
+  float rise = int(uPivot[i].w + 0.5) == ${BOUNCE} ? 0.5 * uPhase[i].y : 0.0;
+  vec3 centre = flatten(uPivot[i].xyz + vec3(0.0, rise, 0.0)) - cameraPosition;
   float middle = uDelay ? length(centre) : -dot(uBeta, centre);
-  float arm = (length(position) + (swing.x != 0.0 ? 0.4 : 0.0));
+  float arm = length(position) + rise + (swing.x != 0.0 ? 0.4 : 0.0);
 #ifdef SHADOW
   arm *= 1.5;
 #endif
@@ -181,6 +199,10 @@ void main() {
   vMotion = i;
   vSlides = int(uPivot[i].w + 0.5) == ${SLIDE_X} ? 1 : 0;
   vClock = uMotionClock[i];
+  vVelocity = (place(i, vDelay - 0.02) - place(i, vDelay + 0.02)) / 0.04;
+#ifdef SHADOW
+  vVelocity = vec3(0.0); // what we see is the ground
+#endif
 #else
   vec3 p = position;
   vec3 offset = p - cameraPosition;
@@ -188,6 +210,7 @@ void main() {
   vMotion = -1;
   vSlides = 0;
   vClock = uClock;
+  vVelocity = vec3(0.0);
 #endif
   vWorld = p;
   vBody = position;
@@ -202,14 +225,45 @@ void main() {
 // Colours and light, shared by everything that is drawn
 const shading = /* glsl */ `
 ${defines}
-uniform vec3 uPalette[${MATERIALS.length}];
+uniform sampler2D uSpectra; // see spectrum.js: colour by row and log2 of the Doppler factor
+uniform bool uDoppler;
+uniform bool uBeaming;
+uniform float uExposure;
+uniform float uCorrection; // the user's brightness slider
+uniform float uAdaptation; // 0 for none, 1 would remove every difference in brightness
+uniform float uUsual; // brightness of a sunlit stone wall at rest
 uniform sampler2DShadow uShadowMap; // baked once from the static village
 uniform mat4 uShadowMatrix;
 uniform sampler2D uSign; // white text on black
 out vec4 outColor;
 
-const vec3 SUN = vec3(1.0, 0.95, 0.86);
-const vec3 SKY = vec3(0.30, 0.38, 0.50);
+// The current pixel's light, set by startPixel()
+float gSun;
+float gSky;
+float gColumn;
+float gGain;
+
+void startPixel(float D, vec3 n, float sun) {
+  gSun = sun;
+  gSky = 0.75 + 0.25 * n.y;
+  float shift = uDoppler ? D : 1.0;
+  float column = (log2(shift) + ${OCTAVES}.0) * ${PER_OCTAVE}.0;
+  gColumn = clamp(column, 0.0, ${2 * OCTAVES * PER_OCTAVE - 1}.99);
+  // The lookup keeps each spectrum's total power; beaming is the rest
+  gGain = uExposure * (uBeaming ? D * D * D * D : 1.0);
+}
+
+vec3 spectrum(int row) {
+  int column = int(gColumn);
+  return mix(texelFetch(uSpectra, ivec2(column, row), 0).rgb,
+             texelFetch(uSpectra, ivec2(column + 1, row), 0).rgb, fract(gColumn));
+}
+
+// Colour of a material in the current light. Light adds up, so mixing these is exact.
+vec3 look(int material) {
+  int row = 3 * material;
+  return gSun * spectrum(row) + gSky * spectrum(row + 1) + spectrum(row + 2);
+}
 const float TAU = 6.28318530718;
 
 // +1/-1 checkerboard that fades to 0 once the squares get smaller than a pixel
@@ -220,24 +274,26 @@ float checker(vec2 p) {
 }
 
 vec3 groundColor(vec2 p) {
+  vec3 color;
   if (abs(p.y - 17.0) < 3.0) {
     // Two tram tracks, each a pair of rails
     float rail = abs(abs(abs(p.y - 17.0) - 1.4) - 0.7);
     float aa = fwidth(p.y);
-    return mix(uPalette[M_STONE], uPalette[M_ASPHALT], smoothstep(0.05 - aa, 0.05 + aa, rail));
+    color = mix(look(M_STONE), look(M_ASPHALT), smoothstep(0.05 - aa, 0.05 + aa, rail));
+  } else if (length(p) < 13.0 || (abs(p.x) < 1.5 && abs(p.y) < 40.0)) {
+    color = look(M_PAVING) * (1.0 + 0.22 * checker(p));
+  } else {
+    color = look(M_GRASS) * (1.0 + 0.10 * checker(p * 0.5));
   }
-  bool plaza = length(p) < 13.0;
-  bool path = abs(p.x) < 1.5 && abs(p.y) < 40.0;
-  if (plaza || path) return uPalette[M_PAVING] * (1.0 + 0.22 * checker(p));
-  return uPalette[M_GRASS] * (1.0 + 0.10 * checker(p * 0.5));
+  return color;
 }
 
 // Patches of wood, then haze with distance from the village
 vec3 hillColor(vec3 p) {
   float patches = sin(p.x * 0.06 + 1.0) * sin(p.z * 0.05) + 0.4 * sin(p.x * 0.13 - p.z * 0.11);
-  vec3 color = mix(uPalette[M_HILLS], uPalette[M_LEAVES], smoothstep(0.15, 0.35, patches));
+  vec3 color = mix(look(M_HILLS), look(M_LEAVES), smoothstep(0.15, 0.35, patches));
   float haze = 0.55 * smoothstep(${FLAT_RADIUS}.0, 300.0, length(p.xz));
-  return mix(color, vec3(0.45, 0.58, 0.72), haze);
+  return mix(color, spectrum(E_HORIZON), haze);
 }
 
 // Fraction of the sun that gets past the static village
@@ -263,33 +319,56 @@ float hand(vec2 p, float turns, float len, float halfWidth, float aa) {
 vec3 clockColor(vec2 p, float time) {
   float aa = max(fwidth(p.x), fwidth(p.y));
   float r = length(p);
-  if (r > 0.95) return uPalette[M_STONE];
-
   float ink = smoothstep(0.88 - aa, 0.88 + aa, r);
   float tick = abs(fract(atan(p.x, p.y) / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * r;
   ink = max(ink, (1.0 - smoothstep(0.03 - aa, 0.03 + aa, tick)) * step(0.72, r));
   ink = max(ink, hand(p, fract(time / 43200.0), 0.42, 0.06, aa));
   ink = max(ink, hand(p, fract(time / 3600.0), 0.68, 0.04, aa));
-  vec3 color = mix(uPalette[M_CLOCKFACE], uPalette[M_BLACKPAINT], ink);
-  return mix(color, uPalette[M_REDPAINT], hand(p, fract(time / 60.0), 0.78, 0.022, aa));
+  vec3 color = mix(look(M_CLOCKFACE), look(M_BLACKPAINT), ink);
+  color = mix(color, look(M_REDPAINT), hand(p, fract(time / 60.0), 0.78, 0.022, aa));
+  return r > 0.95 ? look(M_STONE) : color; // a round dial on a square of stone
 }
 
-vec3 lit(vec3 reflectance, vec3 n, float sun) {
-  return reflectance * (SUN * sun + SKY * (0.75 + 0.25 * n.y));
+const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+
+// Eyes adapt to each part of the view separately. This softens the enormous differences in
+// brightness across the view that come from the motion alone, and leaves the scene's own.
+float localAdaptation() {
+  int row = 3 * M_STONE;
+  vec3 wall = 0.6 * spectrum(row) + spectrum(row + 1) + spectrum(row + 2);
+  return pow(clamp(dot(wall, LUMINANCE) * gGain / uUsual, 1e-6, 1e6), -uAdaptation);
 }
 
-vec3 toDisplay(vec3 linear) {
-  vec3 x = clamp(linear, 0.0, 1.0);
-  return mix(12.92 * x, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, x));
+vec4 display(vec3 color) {
+  color *= gGain * localAdaptation() * uCorrection;
+  // Pure spectral colours are outside what a screen can show: fade them until they fit
+  float grey = max(dot(color, LUMINANCE), 0.0);
+  float low = min(color.r, min(color.g, color.b));
+  if (low < 0.0) color = max(mix(vec3(grey), color, grey / max(grey - low, 1e-30)), 0.0);
+
+  // Leave normal brightness alone and ease the rest towards white (Khronos PBR Neutral)
+  float peak = max(color.r, max(color.g, color.b));
+  const float start = 0.76;
+  if (peak > start) {
+    float room = 1.0 - start;
+    float squeezed = 1.0 - room * room / (peak + room - start);
+    color = mix(color * (squeezed / peak), vec3(squeezed), 1.0 - 1.0 / (0.15 * (peak - squeezed) + 1.0));
+  }
+  return vec4(mix(12.92 * color, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color)), 1.0);
 }
 `;
 
 export const worldFragment = /* glsl */ `
 ${common}
+${relativity}
 ${shading}
+#ifdef CHECK
+uniform int uCheck; // 1: surface position, 2: Doppler factor
+#endif
 in vec3 vWorld;
 in vec3 vBody;
 in vec3 vNormal;
+in vec3 vVelocity;
 in vec2 vUv;
 in float vDelay;
 flat in int vMaterial;
@@ -301,27 +380,27 @@ void main() {
   // Trams exist only between the curtains of their sheds
   if (vSlides == 1 && abs(vWorld.x) > ${TRAM.curtain}) discard;
 
+  float D = dopplerFactor(normalize(vWorld - cameraPosition), vVelocity);
+
 #ifdef CHECK
-  outColor = vec4(vBody, float(vMaterial + 100 * (vMotion + 1)));
+  outColor = uCheck == 1 ? vec4(vBody, float(vMaterial + 100 * (vMotion + 1))) : vec4(D);
 #elif defined(SHADOW)
   // A moving shadow is the ground drawn again without the sun
-  outColor = vec4(toDisplay(lit(groundColor(vWorld.xz), vec3(0.0, 1.0, 0.0), 0.0)), 1.0);
+  startPixel(D, vec3(0.0, 1.0, 0.0), 0.0);
+  outColor = display(groundColor(vWorld.xz));
 #else
   vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-  vec3 reflectance = uPalette[vMaterial];
-  vec3 glow = vec3(0.0);
-  if (vMaterial == M_CLOCKFACE) reflectance = clockColor(vUv, vClock.x - vDelay * vClock.y);
+  startPixel(D, n, max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n));
+  vec3 color = look(vMaterial);
+  if (vMaterial == M_CLOCKFACE) color = clockColor(vUv, vClock.x - vDelay * vClock.y);
   if (vMaterial == M_SIGN) {
     // vUv spans the whole tram wall, 20 x 5 cells
     vec2 cell = (vUv + 1.0) * vec2(10.0, 2.5);
     vec2 p = vec2((cell.x - ${SIGN_START}.0) / ${SIGN_LENGTH}.0, cell.y / 2.0);
-    float text = texture(uSign, vec2(p.x, (p.y - 0.5) * 1.25 + 0.5)).r;
-    reflectance = uPalette[M_BLACKPAINT];
-    glow = 1.2 * text * uPalette[M_YELLOWPAINT];
+    color += texture(uSign, vec2(p.x, (p.y - 0.5) * 1.25 + 0.5)).r * spectrum(E_LED);
   }
-  if (vMaterial == M_HILLS) reflectance = hillColor(vWorld);
-  float sun = max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n);
-  outColor = vec4(toDisplay(lit(reflectance, n, sun) + glow), 1.0);
+  if (vMaterial == M_HILLS) color = hillColor(vWorld);
+  outColor = display(color);
 #endif
 }
 `;
@@ -344,10 +423,15 @@ ${relativity}
 ${shading}
 in vec3 vDirection;
 
+#ifdef CHECK
+uniform int uCheck;
+#endif
+
 vec3 skyColor(vec3 d) {
-  vec3 color = mix(vec3(0.62, 0.74, 0.86), vec3(0.10, 0.26, 0.62), pow(max(d.y, 0.0), 0.55));
+  vec3 color = mix(spectrum(E_HORIZON), spectrum(E_ZENITH), pow(max(d.y, 0.0), 0.55));
   float sun = dot(d, SUN_DIRECTION);
-  return color + SUN * (smoothstep(0.9994, 0.9997, sun) + 0.25 * pow(max(sun, 0.0), 200.0));
+  return color + smoothstep(0.9994, 0.9997, sun) * spectrum(E_SUNDISC)
+    + 0.25 * pow(max(sun, 0.0), 200.0) * spectrum(E_SUNGLOW);
 }
 
 void main() {
@@ -355,11 +439,13 @@ void main() {
   vec3 p = cameraPosition - d * (cameraPosition.y / min(d.y, -1e-6));
   bool ground = d.y < 0.0 && length(p.xz) < ${FLAT_RADIUS}.0; // the hills take over from there
   vec3 up = vec3(0.0, 1.0, 0.0);
-  vec3 groundLight = lit(groundColor(p.xz), up, SUN_DIRECTION.y * sunVisibility(p, up));
+  float D = dopplerFactor(d, vec3(0.0));
+  startPixel(D, up, SUN_DIRECTION.y * sunVisibility(p, up));
+  vec3 groundLook = groundColor(p.xz);
 #ifdef CHECK
-  outColor = ground ? vec4(p, -2.0) : vec4(d, -1.0);
+  outColor = uCheck == 2 ? vec4(D) : ground ? vec4(p, -2.0) : vec4(d, -1.0);
 #else
-  outColor = vec4(toDisplay(ground ? groundLight : skyColor(d)), 1.0);
+  outColor = display(ground ? groundLook : skyColor(d));
 #endif
 }
 `;

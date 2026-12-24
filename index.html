@@ -89,7 +89,12 @@
           <label><input id="contraction" type="checkbox" checked /> Length contraction</label>
           <label><input id="delay" type="checkbox" checked /> Light travel delay</label>
           <label><input id="dilation" type="checkbox" checked /> Time dilation</label>
+          <label><input id="doppler" type="checkbox" checked /> Doppler shift</label>
+          <label><input id="beaming" type="checkbox" checked /> Beaming</label>
         </div>
+        <label>Brightness <output id="exposure-value"></output>
+          <input id="exposure" type="range" min="-8" max="8" step="0.5" value="0" /></label>
+        <label><input id="adaptation" type="checkbox" checked /> Eyes adapt to brightness</label>
         <label>Field of view <output id="fov-value"></output>
           <input id="fov" type="range" min="60" max="130" step="1" /></label>
         <label>Look sensitivity <output id="sensitivity-value"></output>

@@ -2,33 +2,15 @@
 
 import { MeshBuilder } from './mesh.js';
 
-// Every surface uses one of these. The colours are linear RGB reflectances for now;
-// phase 3 replaces them with full spectra, which is why the list is deliberately short.
+// Every surface uses one of these. Their spectra are in spectrum.js.
 export const MATERIALS = [
-  ['plaster', [0.78, 0.72, 0.6]],
-  ['brick', [0.42, 0.13, 0.08]],
-  ['roofTile', [0.36, 0.09, 0.05]],
-  ['slate', [0.1, 0.12, 0.15]],
-  ['stone', [0.42, 0.4, 0.37]],
-  ['wood', [0.2, 0.1, 0.045]],
-  ['glass', [0.05, 0.09, 0.13]],
-  ['leaves', [0.05, 0.16, 0.03]],
-  ['grass', [0.09, 0.22, 0.04]],
-  ['paving', [0.5, 0.47, 0.42]],
-  ['asphalt', [0.09, 0.09, 0.095]],
-  ['whitePaint', [0.85, 0.85, 0.83]],
-  ['blackPaint', [0.015, 0.015, 0.017]],
-  ['redPaint', [0.6, 0.02, 0.015]],
-  ['bluePaint', [0.03, 0.12, 0.45]],
-  ['yellowPaint', [0.75, 0.45, 0.03]],
-  ['greenPaint', [0.04, 0.28, 0.12]],
-  ['sign', [0, 0, 0]], // the shader writes the tram's speed on this one
-  ['skin', [0.5, 0.28, 0.18]],
-  ['hills', [0.09, 0.2, 0.045]], // the shader adds woods and haze
-  ['clockFace', [0.85, 0.85, 0.83]], // the shader draws dial and hands on this one
+  'plaster', 'brick', 'roofTile', 'slate', 'stone', 'wood', 'glass', 'leaves', 'grass', 'paving',
+  'asphalt', 'whitePaint', 'blackPaint', 'redPaint', 'bluePaint', 'yellowPaint', 'greenPaint', 'skin',
+  // The shader draws on these: wood patches and haze, the tram's speed, dial and hands
+  'hills', 'sign', 'clockFace',
 ];
 
-export const MATERIAL_ID = Object.fromEntries(MATERIALS.map(([name], i) => [name, i]));
+export const MATERIAL_ID = Object.fromEntries(MATERIALS.map((name, i) => [name, i]));
 const M = MATERIAL_ID;
 
 export function buildVillage(quality = 1) {
@@ -70,6 +52,8 @@ export function buildVillage(quality = 1) {
 
   addWindmillTower(mesh, WINDMILL);
   addCarouselBase(mesh, CAROUSEL);
+  mesh.lathe(CUBE.x, CUBE.z, [[0.7, 0], [0.6, 0.35], [0, 0.35]], 20, M.stone);
+  mesh.collider([CUBE.x - 0.8, 0, CUBE.z - 0.8], [CUBE.x + 0.8, 2.9, CUBE.z + 0.8]);
   addTramShed(mesh, 1);
   addTramShed(mesh, -1);
 
@@ -79,6 +63,8 @@ export function buildVillage(quality = 1) {
 // Where the moving parts in movers.js attach
 export const WINDMILL = { x: 28, z: -32, axisY: 9, reach: 5.5 };
 export const CAROUSEL = { x: -7, z: 1, radius: 3 };
+export const CUBE = { x: 8.6, z: 6.2, y: 1.75, side: 1.3 };
+export const BALL = { x: 2.6, z: 5.8, radius: 0.5, height: 2.2 };
 export const TRAM = { tracks: [15.6, 18.4], shedStart: 46, shedEnd: 60, curtain: 46.6 };
 
 function addWindmillTower(mesh, { x, z, axisY }) {

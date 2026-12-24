@@ -12,15 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { deflateSync, crc32 } from 'node:zlib';
 import { MATERIALS, buildHills, buildVillage } from '../../src/village.js';
+import { ROWS, TO_RGB, shiftedXYZ } from '../../src/spectrum.js';
 import { CASES, HEIGHT, WIDTH, pixelDirection, setUp } from './cases.js';
-import { Triangles, lorentzMatrix, toBodies, trace, viewPath } from './tracer.js';
+import { Triangles, dopplerFactor, lorentzMatrix, toBodies, trace, viewPath } from './tracer.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const BAND = 15; // rows per piece of work
 const QUALITY = Number(process.env.QUALITY ?? 2);
-
-if (isMainThread) await main();
-else serveJobs();
 
 // --- Reference ---------------------------------------------------------------------------
 
@@ -40,19 +38,20 @@ function serveJobs() {
   });
 }
 
-/** Same layout as the page's CHECK output: body position, then material and motion. */
+/** Five numbers per pixel: body position, material and motion, Doppler factor. */
 function renderBand(options, first, scenery) {
   const { movers, player, eye, c, effects } = setUp(options, QUALITY);
   const bodies = toBodies(movers, c);
   const matrix = lorentzMatrix(player.velocity(c).map((v) => v / c));
   const rows = Math.min(BAND, HEIGHT - first);
-  const pixels = new Float32Array(WIDTH * rows * 4);
+  const pixels = new Float32Array(WIDTH * rows * 5);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < WIDTH; column++) {
-      const path = viewPath(pixelDirection(player, column, first + row), matrix, effects.delay);
-      const { material, motion, position } = trace(eye, path, scenery, bodies);
-      const id = material < 0 ? material : material + 100 * (motion + 1);
-      pixels.set([...position, id], 4 * (row * WIDTH + column));
+      const d = pixelDirection(player, column, first + row);
+      const hit = trace(eye, viewPath(d, matrix, effects.delay), scenery, bodies);
+      const id = hit.material < 0 ? hit.material : hit.material + 100 * (hit.motion + 1);
+      const shift = effects.delay ? dopplerFactor(d, matrix, hit, bodies) : NaN;
+      pixels.set([...hit.position, id, shift], 5 * (row * WIDTH + column));
     }
   }
   return pixels;
@@ -179,10 +178,15 @@ async function openPage(url) {
 
 // --- Pictures ----------------------------------------------------------------------------
 
+const PALETTE = MATERIALS.map((_, i) => {
+  const xyz = shiftedXYZ(ROWS[3 * i], 1, 10);
+  return TO_RGB.map((row) => Math.sqrt(Math.max(0, row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2])));
+});
+
 /** False colours: one per material, with a 1 m grid so that shapes are easy to follow. */
 function colour([x, y, z, id]) {
   if (id === -1) return [150, 185, 225];
-  const rgb = id === -2 ? [0.3, 0.33, 0.3] : MATERIALS[Math.round(id) % 100][1].map((v) => Math.sqrt(v));
+  const rgb = id === -2 ? [0.3, 0.33, 0.3] : PALETTE[Math.round(id) % 100];
   const odd = (Math.floor(x + 1e-3) + Math.floor(y + 1e-3) + Math.floor(z + 1e-3)) & 1;
   return rgb.map((v) => 255 * Math.min(1, v) * (odd ? 0.8 : 1));
 }
@@ -248,22 +252,31 @@ async function main() {
   const names = Object.keys(CASES).filter((name) => name.includes(process.argv[2] ?? ''));
   const pool = startPool(Math.max(1, Math.floor(availableParallelism() / 2))); // leave the machine usable
   const references = {};
+  const shifts = {};
   const tracing = names.flatMap((name) => {
     references[name] = new Float32Array(WIDTH * HEIGHT * 4);
+    shifts[name] = new Float32Array(WIDTH * HEIGHT);
     const firstRows = Array.from({ length: Math.ceil(HEIGHT / BAND) }, (_, i) => i * BAND);
     return firstRows.map(async (first) => {
-      references[name].set(await pool.run({ name, first }), 4 * WIDTH * first);
+      const band = await pool.run({ name, first });
+      for (let i = 0; i < band.length / 5; i++) {
+        references[name].set(band.subarray(5 * i, 5 * i + 4), 4 * (first * WIDTH + i));
+        shifts[name][first * WIDTH + i] = band[5 * i + 4];
+      }
     });
   });
 
   const server = await startServer();
   const pages = {};
+  const pageShifts = {};
   let page;
   try {
     page = await openPage(`http://127.0.0.1:${server.address().port}/test/reference/page.html?quality=${QUALITY}`);
     for (const name of names) {
       const bytes = Buffer.from(await page.evaluate(`capture(${JSON.stringify(name)})`), 'base64');
-      pages[name] = new Float32Array(new Uint8Array(bytes).buffer);
+      const both = new Float32Array(new Uint8Array(bytes).buffer);
+      pages[name] = both.slice(0, WIDTH * HEIGHT * 4);
+      pageShifts[name] = both.slice(WIDTH * HEIGHT * 4);
     }
   } finally {
     await page?.close();
@@ -277,7 +290,7 @@ async function main() {
 
   const out = join(here, 'out');
   mkdirSync(out, { recursive: true });
-  console.log(`${'case'.padEnd(32)} median px   p99 px   off by >1 px`);
+  console.log(`${'case'.padEnd(32)} median px   p99 px   off by >1 px   p99 Doppler error`);
   let failed = false;
   for (const [i, name] of names.entries()) {
     const errors = compared[i];
@@ -285,11 +298,22 @@ async function main() {
     const sorted = errors.toSorted();
     const quantile = (q) => sorted[Math.floor(q * (sorted.length - 1))].toFixed(3).padStart(8);
     const bad = errors.reduce((n, e) => n + (e > 1), 0) / errors.length;
-    failed ||= bad > 0.02;
-    console.log(`${name.padEnd(32)} ${quantile(0.5)} ${quantile(0.99)} ${(100 * bad).toFixed(2).padStart(10)} %`);
+    // Doppler factors, wherever both see the same thing
+    const relative = [];
+    errors.forEach((e, k) => {
+      if (e < 0.5) relative.push(Math.abs(pageShifts[name][4 * k] / shifts[name][k] - 1));
+    });
+    relative.sort((a, b) => a - b);
+    const doppler = relative[Math.floor(0.99 * relative.length)];
+    failed ||= bad > 0.02 || doppler > 0.01;
+    console.log(`${name.padEnd(32)} ${quantile(0.5)} ${quantile(0.99)} ${(100 * bad).toFixed(2).padStart(10)} %` +
+      `${Number.isNaN(doppler) ? '' : `${(100 * doppler).toFixed(3).padStart(14)} %`}`);
   }
   if (failed) {
-    console.error('\nMore than 2 % of some image is off by over a pixel.');
+    console.error('\nMore than 2 % of some image is off by over a pixel, or its Doppler factors by over 1 %.');
     process.exitCode = 1;
   }
 }
+
+if (isMainThread) await main();
+else serveJobs();

@@ -2,11 +2,12 @@
 // the vertex shader. That is how the shader can ask where any vertex was when its light left.
 
 import { MeshBuilder } from './mesh.js';
-import { CAROUSEL, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
+import { BALL, CAROUSEL, CUBE, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
 
 export const SLIDE_X = 0; // phase is a distance in metres
 export const TURN_Y = 1; // phase is an angle; vertices are relative to the pivot
 export const TURN_Z = 2;
+export const BOUNCE = 3; // phase counts bounces; the pivot is the lowest position
 
 const TAU = 2 * Math.PI;
 const TRAM_LENGTH = 10;
@@ -21,6 +22,8 @@ export class Movers {
     // kind, pivot, phase
     // speed, radius: intended speed in m/s, measured at this radius
     // strides: limb swings per turn
+    // height: of a bounce
+    // limit: top speed as a fraction of c, 1 unless there's a reason
     // reach: how far the object's fastest point moves per unit of phase
     // clockArm: how far its clock, if any, moves per unit of phase
     // rate: current phase per second of village time
@@ -34,6 +37,8 @@ export class Movers {
     }
     this.addWindmill(WINDMILL);
     this.addCarousel(CAROUSEL);
+    this.addCube(CUBE);
+    this.addBall(BALL);
 
     const walkers = [
       // [loop centre x, z, loop radius, direction, start, clothes, trousers]
@@ -58,7 +63,8 @@ export class Movers {
       const motion = this.motions[index];
       const [x, y, z] = positions.slice(3 * i, 3 * i + 3);
       const [amplitude, pivotHeight] = swings.slice(2 * i, 2 * i + 2);
-      const arm = { [SLIDE_X]: 1, [TURN_Y]: Math.hypot(x, z), [TURN_Z]: Math.hypot(x, y) }[motion.kind];
+      const arm = { [SLIDE_X]: 1, [TURN_Y]: Math.hypot(x, z), [TURN_Z]: Math.hypot(x, y) }[motion.kind]
+        ?? 4 * motion.height; // a parabola is steepest where it hits the ground
       const limb = Math.abs(amplitude) * motion.strides * Math.hypot(y - pivotHeight, z);
       motion.reach = Math.max(motion.reach, arm + limb);
     });
@@ -69,11 +75,11 @@ export class Movers {
     for (const motion of this.motions) {
       // Cap the fastest point (a sail tip, a swinging foot) below c, and the rest follows
       const fastest = (motion.speed / motion.radius) * motion.reach;
-      motion.rate = fastest / Math.sqrt(1 + (fastest / c) ** 2) / motion.reach;
+      motion.rate = fastest / Math.sqrt(1 + (fastest / (c * motion.limit)) ** 2) / motion.reach;
       motion.phase += motion.rate * dt;
       motion.clockRate = dilation ? Math.sqrt(1 - ((motion.rate * motion.clockArm) / c) ** 2) : 1;
       motion.lag += (1 - motion.clockRate) * dt;
-      const range = motion.kind === SLIDE_X ? TRAM_RANGE : TAU / 2;
+      const range = { [SLIDE_X]: TRAM_RANGE, [BOUNCE]: 0.5 }[motion.kind] ?? TAU / 2;
       if (motion.phase > range) motion.phase -= 2 * range;
       if (motion.phase < -range) motion.phase += 2 * range;
     }
@@ -82,7 +88,8 @@ export class Movers {
   begin(motion) {
     this.mesh.motion = this.motions.length;
     this.motions.push({
-      strides: 0, radius: 1, phase: 0, reach: 0, clockArm: 0, rate: 0, lag: 0, lap: null, ...motion,
+      strides: 0, radius: 1, phase: 0, reach: 0, clockArm: 0, rate: 0, lag: 0, lap: null, height: 0, limit: 1,
+      ...motion,
     });
   }
 
@@ -128,6 +135,47 @@ export class Movers {
       mesh.quad([0.08, 1, 0], [1.2, 1, 0], [1.2, reach, 0], [0.08, reach, 0], sail);
     }
     mesh.transform = (point) => point;
+  }
+
+  /** Balanced on a corner, with a different colour on each side. */
+  addCube({ x, y, z, side }) {
+    const radius = (side / 2) * Math.SQRT2;
+    this.begin({ kind: TURN_Y, pivot: [x, y, z], speed: 1.2, radius });
+    const mesh = this.mesh;
+    const h = side / 2;
+    // Tip the cube's diagonal upright: 45 degrees about x, then atan(1/sqrt(2)) about z
+    const [a, b] = [Math.SQRT1_2, Math.atan(Math.SQRT1_2)];
+    mesh.transform = ([px, py, pz]) => {
+      const [qy, qz] = [a * (py - pz), a * (py + pz)];
+      return [px * Math.cos(b) - qy * Math.sin(b), px * Math.sin(b) + qy * Math.cos(b), qz];
+    };
+    mesh.detail = 2;
+    const paints = [M.redPaint, M.greenPaint, M.bluePaint, M.yellowPaint, M.whitePaint, M.brick];
+    paints.forEach((paint, i) => {
+      // A face looking along +-x, y or z, with a dark frame
+      const axis = i >> 1;
+      const sign = i % 2 ? -1 : 1;
+      const corner = (u, v) => {
+        const p = [0, 0, 0];
+        [p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]] = [sign * h, u * sign * h, v * h];
+        return p;
+      };
+      const frame = (column, row, columns, rows) =>
+        column % (columns - 1) && row % (rows - 1) ? paint : M.blackPaint;
+      mesh.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), frame, side / 8);
+    });
+    mesh.detail = 1;
+    mesh.transform = (point) => point;
+  }
+
+  addBall({ x, z, radius, height }) {
+    // The ball is contracted according to its speed at each moment. Near light speed that would
+    // make parts of it outrun light when it turns around, so it stays a bit slower.
+    this.begin({ kind: BOUNCE, pivot: [x, radius, z], speed: 5, radius: 4 * height, height, limit: 0.85 });
+    const paints = [M.redPaint, M.whitePaint, M.bluePaint, M.whitePaint, M.yellowPaint, M.whitePaint];
+    this.mesh.normalAt = (p) => p;
+    this.mesh.sphere(0, 0, 0, radius, (k, i) => (i === 0 || i === 15 ? M.redPaint : paints[k >> 2]), 24, 16);
+    this.mesh.normalAt = null;
   }
 
   addCarousel({ x, z, radius }) {

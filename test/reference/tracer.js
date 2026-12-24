@@ -6,7 +6,7 @@
 // error and no solving for emission times. Lengths are metres, times are metres of light
 // travel, and the camera is at time 0.
 
-import { SLIDE_X, TURN_Y, TRAM_RANGE } from '../../src/movers.js';
+import { BOUNCE, SLIDE_X, TURN_Y, TRAM_RANGE } from '../../src/movers.js';
 import { FLAT_RADIUS, TRAM } from '../../src/village.js';
 
 const add = (a, b, s = 1) => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
@@ -140,8 +140,8 @@ export function toBodies(movers, c) {
 /** First thing on the path from `eye`: {s, material, motion, position}, position in body space. */
 export function trace(eye, path, staticTriangles, bodies) {
   let best = { s: FAR, material: -1, motion: -1, position: path.a };
-  const consider = (hit, motion) => {
-    if (hit && hit.s < best.s) best = { ...hit, motion };
+  const consider = (hit, motion, swing) => {
+    if (hit && hit.s < best.s) best = { ...hit, motion, swing };
   };
   if (path.a[1] < 0) {
     const s = -eye[1] / path.a[1];
@@ -151,7 +151,7 @@ export function trace(eye, path, staticTriangles, bodies) {
   consider(staticTriangles.hit(eye, path.a, 0, best.s), -1);
   for (const body of bodies) {
     if (body.motion.kind === SLIDE_X) traceSliding(eye, path, body, best.s, consider);
-    else consider(traceTurning(eye, path, body, best.s), body.index);
+    else consider(traceTurning(eye, path, body, best.s), body.index, body.swing);
   }
   return best;
 }
@@ -168,19 +168,32 @@ function traceSliding(eye, { a, b }, { motion, rate, triangles, index }, max, co
     const x = eye[0] - (motion.phase + trip * 2 * TRAM_RANGE);
     const origin = [gamma * x, eye[1] - motion.pivot[1], eye[2] - motion.pivot[2]];
     const direction = [gamma * (a[0] - rate * b), a[1], a[2]];
-    consider(triangles.hit(origin, direction, min, end), index);
+    consider(triangles.hit(origin, direction, min, end), index, [0, 0]);
   }
 }
 
-/** Seen from a turning body the path is curved, so follow it in short straight pieces. */
+/** Height of a bouncing ball and its flattening due to its speed. */
+function bounce(motion, rate, phase) {
+  const t = phase - Math.floor(phase);
+  const beta = 4 * motion.height * (1 - 2 * t) * rate;
+  return { y: 4 * motion.height * t * (1 - t), squash: Math.sqrt(1 - beta * beta) };
+}
+
+/** Seen from an accelerating body the path is curved, so follow it in short straight pieces. */
 function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
   const STEP = 0.04;
+  // How fast path and body can approach, relative to light. The ball is measured unsquashed,
+  // which makes distances look up to twice as long.
+  const closing = motion.kind === BOUNCE ? 4.4 : 2.2;
   const start = add(eye, motion.pivot, -1);
   const toBody = (s) => {
     const phase = motion.phase + rate * b * s;
     let [x, y, z] = add(start, a, s);
     const [cos, sin] = [Math.cos(phase), Math.sin(phase)];
-    if (motion.kind === TURN_Y) [z, x] = [z * cos + x * sin, x * cos - z * sin];
+    if (motion.kind === BOUNCE) {
+      const { y: height, squash } = bounce(motion, rate, phase);
+      y = (y - height) / squash;
+    } else if (motion.kind === TURN_Y) [z, x] = [z * cos + x * sin, x * cos - z * sin];
     else [x, y] = [x * cos + y * sin, y * cos - x * sin];
     if (swing[0]) {
       const angle = swing[0] * Math.sin(phase * motion.strides);
@@ -190,7 +203,7 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
     return [x, y, z];
   };
   // The whole body stays within `reach` of its pivot, so only that part of the path matters
-  const reach = Math.hypot(...triangles.centre) + triangles.radius + 1;
+  const reach = Math.hypot(...triangles.centre) + triangles.radius + motion.height + 1;
   const middle = -dot(start, a);
   const half = Math.sqrt(reach * reach - dot(start, start) + middle * middle);
   if (Number.isNaN(half)) return null;
@@ -201,7 +214,7 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
     const p = toBody(s);
     const gap = Math.hypot(...add(p, triangles.centre, -1)) - triangles.radius;
     if (gap > 0) {
-      s += Math.max(gap / 2.2, 1e-3); // path and body approach at less than twice light speed
+      s += Math.max(gap / closing, 1e-3);
       continue;
     }
     const hit = triangles.hit(p, add(toBody(s + STEP), p, -1), 0, 1);
@@ -209,4 +222,39 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
     s += STEP;
   }
   return null;
+}
+
+/** Where a point of a body is in the village when the phase is `phase`. */
+function placeInVillage([x, y, z], { motion, rate, swing }, phase) {
+  if (swing[0]) {
+    const angle = swing[0] * Math.sin(phase * motion.strides);
+    const dy = y - swing[1];
+    [y, z] = [swing[1] + dy * Math.cos(angle) - z * Math.sin(angle), dy * Math.sin(angle) + z * Math.cos(angle)];
+  }
+  const [cos, sin] = [Math.cos(phase), Math.sin(phase)];
+  if (motion.kind === SLIDE_X) x += phase;
+  else if (motion.kind === BOUNCE) {
+    const { y: height, squash } = bounce(motion, rate, phase);
+    y = y * squash + height;
+  } else if (motion.kind === TURN_Y) [z, x] = [z * cos - x * sin, z * sin + x * cos];
+  else [x, y] = [x * cos - y * sin, x * sin + y * cos];
+  return [x, y, z];
+}
+
+/**
+ * Frequency seen over frequency sent, from the invariant product of the light's four-momentum
+ * with the four-velocity of whatever sent it.
+ */
+export function dopplerFactor(d, matrix, hit, bodies) {
+  const [energy, ...momentum] = matrix.map((row) => row[0] - row[1] * d[0] - row[2] * d[1] - row[3] * d[2]);
+  let velocity = [0, 0, 0];
+  if (hit.motion >= 0) {
+    const body = bodies.find((b) => b.index === hit.motion && b.swing.join() === hit.swing.join());
+    const phase = body.motion.phase - body.rate * hit.s;
+    const h = 1e-4;
+    const [p, q] = [h, -h].map((dt) => placeInVillage(hit.position, body, phase + body.rate * dt));
+    velocity = add(p, q, -1).map((v) => v / (2 * h));
+  }
+  const gamma = 1 / Math.sqrt(1 - dot(velocity, velocity));
+  return 1 / (gamma * (energy - dot(momentum, velocity)));
 }
