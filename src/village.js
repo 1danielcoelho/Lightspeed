@@ -61,7 +61,7 @@ export function buildVillage(quality = 1) {
 }
 
 // Where the moving parts in movers.js attach
-export const WINDMILL = { x: 28, z: -32, axisY: 9, reach: 5.5 };
+export const WINDMILL = { x: 6, z: -15, axisY: 9, reach: 5.5 };
 export const CAROUSEL = { x: -7, z: 1, radius: 3 };
 export const CUBE = { x: 8.6, z: 6.2, y: 1.75, side: 1.3 };
 export const BALL = { x: 2.6, z: 5.8, radius: 0.5, height: 2.2 };

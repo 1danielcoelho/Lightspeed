@@ -20,7 +20,12 @@ export class UI {
     $('sensitivity').value = this.settings.sensitivity;
     $('crosshair-toggle').checked = this.settings.crosshair;
     $('panel').addEventListener('input', () => this.read());
-    $('options').open = Math.min(innerWidth, innerHeight) > 600; // phones start with just the readouts
+    // On a phone the open options cover the joystick, so touching the village closes them
+    const phone = matchMedia('(max-width: 600px), (max-height: 600px)');
+    $('options').open = !phone.matches;
+    $('view').addEventListener('pointerdown', () => {
+      if (phone.matches) $('options').open = false;
+    });
     this.read();
   }
 

@@ -1,3 +1,4 @@
+import { Ambience } from './ambience.js';
 import { Footsteps, Sound } from './audio.js';
 import { Input } from './input.js';
 import { Movers } from './movers.js';
@@ -24,6 +25,7 @@ const input = new Input(
   (steps) => ui.nudgeC(0.01 * steps),
 );
 const footsteps = new Footsteps();
+const ambience = new Ambience(movers);
 const sound = new Sound();
 
 // --- Loop --------------------------------------------------------------------------------
@@ -39,8 +41,10 @@ view.renderer.setAnimationLoop(() => {
   const { c, effects } = ui.settings;
   const villageDt = player.update(dt, input.read(), c, effects.dilation);
   const heard = footsteps.update(dt, player);
-  if (heard && ui.settings.sound) sound.play(heard);
   movers.update(villageDt, c, effects.dilation);
+  sound.enabled = ui.settings.sound;
+  if (heard) sound.play(heard);
+  sound.update(ambience.update(dt, player, c, effects), Math.hypot(...player.w));
   time += elapsed - dt + villageDt;
   view.keepPace(elapsed);
   view.draw(player, time, c, effects, ui.settings.exposure);

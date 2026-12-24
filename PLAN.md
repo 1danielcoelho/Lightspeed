@@ -111,7 +111,7 @@ All motion is an explicit function of time, so the shader can evaluate any past 
 - Sky light counts double, to stand in for light bouncing between surfaces.
 - A bounce reverses the ball's speed instantly. A real one would squash for a moment.
 - The sun's disc is drawn about 1000 times too dim, since a screen can't show it anyway.
-- Gravity is a plain downward acceleration. Sound is ordinary.
+- Gravity is a plain downward acceleration.
 
 ## 3. Scene
 
@@ -146,13 +146,17 @@ Phones get edges of at most 0.5 m on buildings and 0.25 m on towers and villager
 
 The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) up to the real value. It never reaches 0: nothing could move and no light would ever arrive.
 
-**HUD:** current speed in m/s and as a fraction of c, gamma, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
+**HUD:** current speed in m/s and as a fraction of c, gamma, the light speed slider, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
 
-**Options:** speed of light, field of view, the five switches, brightness, mouse sensitivity, crosshair, sound.
+On phones the panel fills the width, and touching the village closes the options, since they cover the controls.
+
+**Options:** field of view, the five switches, brightness, mouse sensitivity, crosshair, sound.
 
 **Crosshair:** a small fixed dot, on by default, as a visual anchor against motion sickness.
 
-**Sound:** short synthesised noise bursts for steps, jump and landing. No audio files.
+**Sound:** everything is synthesised, with no audio files: your own steps and jumps, other people's steps, the ball, the trams and some wind. Volume drops quickly with distance.
+
+Real sound is far slower than light, but with light at 5 m/s that can't be kept up: nothing may arrive before the light does. So sound here travels *with* the light. You hear a bounce exactly when you see it, people you run towards seem to step faster, and the rumble of a passing tram shifts by the Doppler factor.
 
 ## 5. Checking that it's right
 
@@ -208,7 +212,8 @@ src/
   spectrum.js      what every material looks like at every Doppler shift
   spectra-data.js  measured spectra, generated
   input.js         keys, mouse and touch
-  audio.js         footsteps, jumps and landings
+  ambience.js      what can be heard, when, and from where
+  audio.js         makes the sounds
   resolution.js    fewer pixels when the frame rate is poor
 tools/             makes spectra-data.js from the downloaded measurements
 test/              Node tests
@@ -223,7 +228,7 @@ Each phase ends with something that runs.
 2. **Static distortion.** Built. Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
 3. **Colour.** Built. Material spectra, lookup texture, beaming, tone mapping. *Done when:* the lookup matches a full integration over the spectrum.
 4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation. *Done when:* they match the reference and nothing jitters near c.
-5. **Mobile and polish.** Built, but only tried in Chrome's phone emulation so far. Touch controls, sound, performance pass on a real phone.
+5. **Mobile and polish.** Built, and tried on a real phone. Touch controls, sound, performance pass on a real phone.
 6. **Blog post,** with screenshots of the finished thing.
 
 Phase 2 comes early because it carries the most risk.
