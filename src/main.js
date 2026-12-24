@@ -2,14 +2,16 @@ import { Movers } from './movers.js';
 import { Player } from './player.js';
 import { UI } from './ui.js';
 import { View } from './view.js';
-import { buildVillage } from './village.js';
+import { buildHills, buildVillage } from './village.js';
 
 const canvas = document.getElementById('view');
-const village = buildVillage();
-const movers = new Movers();
+// Near light speed, coarse meshes show their corners. Phones get by with less.
+const quality = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+const village = buildVillage(quality);
+const movers = new Movers(quality);
 const player = new Player(village.colliders, [5, 0, 10.5]);
 player.yaw = 0.15;
-const view = new View(canvas, village, movers);
+const view = new View(canvas, village, movers, buildHills(quality));
 const ui = new UI((settings) => view.resize(settings.fov));
 addEventListener('resize', () => view.resize(ui.settings.fov));
 
@@ -65,8 +67,7 @@ function readInput() {
 // --- Loop --------------------------------------------------------------------------------
 
 const midnight = new Date().setHours(0, 0, 0, 0);
-let watch = (Date.now() - midnight) / 1000; // the player's own time, s since local midnight
-let time = watch; // what the village clocks show
+let time = (Date.now() - midnight) / 1000; // what the village clocks show, s since local midnight
 let last = performance.now();
 view.renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -76,8 +77,7 @@ view.renderer.setAnimationLoop(() => {
   const { c, effects } = ui.settings;
   const villageDt = player.update(dt, readInput(), c, effects.dilation);
   movers.update(villageDt, c, effects.dilation);
-  watch += elapsed;
   time += elapsed - dt + villageDt;
   view.draw(player, time, c, effects);
-  ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c), watch, time);
+  ui.updateHud(Math.hypot(...player.velocity(c)), player.gamma(c));
 });

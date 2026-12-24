@@ -61,7 +61,6 @@
       summary { margin-top: 12px; cursor: pointer; }
       #effects { margin-top: 14px; }
       #effects label { margin-top: 4px; }
-      #lost { min-height: 1.5em; color: #ffd166; }
       #crosshair {
         position: fixed;
         left: 50%;
@@ -82,18 +81,15 @@
     <div id="panel">
       <div id="readout"><span id="speed"></span><span id="fraction"></span></div>
       <div>Gamma <output id="gamma"></output></div>
-      <div>Your watch <output id="watch"></output></div>
-      <div>Village clocks <output id="village"></output></div>
-      <div id="lost"></div>
-      <label>Speed of light <output id="c-value"></output>
-        <input id="c" type="range" min="0" max="1" step="0.001" /></label>
-      <div id="effects">
-        <label><input id="contraction" type="checkbox" checked /> Length contraction</label>
-        <label><input id="delay" type="checkbox" checked /> Light travel delay</label>
-        <label><input id="dilation" type="checkbox" checked /> Time dilation</label>
-      </div>
       <details id="options">
         <summary>Options</summary>
+        <label>Speed of light <output id="c-value"></output>
+          <input id="c" type="range" min="0" max="1" step="0.001" /></label>
+        <div id="effects">
+          <label><input id="contraction" type="checkbox" checked /> Length contraction</label>
+          <label><input id="delay" type="checkbox" checked /> Light travel delay</label>
+          <label><input id="dilation" type="checkbox" checked /> Time dilation</label>
+        </div>
         <label>Field of view <output id="fov-value"></output>
           <input id="fov" type="range" min="60" max="130" step="1" /></label>
         <label>Look sensitivity <output id="sensitivity-value"></output>

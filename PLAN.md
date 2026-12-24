@@ -81,9 +81,8 @@ The two colour switches split the effect cleanly: Doppler alone shifts the spect
 
 ### Clocks
 
-The clock you *see* doesn't simply run slow. Run towards a tower and its hands speed up by the Doppler factor, because you meet its light early. Run away and they crawl. Three things separate that from time dilation:
+The clock you *see* doesn't simply run slow. Run towards a tower and its hands speed up by the Doppler factor, because you meet its light early. Run away and they crawl. Time dilation itself shows up here:
 
-- **Your own watch** on the HUD, next to the village time. Run a lap and come back: your watch is behind.
 - **A clock on the carousel rim** next to a fixed one. It falls further behind every lap, even while you stand still.
 - **Identical towers at different distances.** With slow light, the far ones visibly show an earlier time.
 
@@ -115,14 +114,14 @@ A village square about 60 m across, with each piece there to show something:
 - **Hills with pines** beyond the player's reach, for a horizon.
 - **Sky** drawn per pixel, so it gets aberration, Doppler and beaming with no mesh.
 
-Budget: under about 150k triangles. Buildings get edges of at most 0.5 m, towers and villagers 0.25 m. The flat ground has no mesh: it's computed per pixel together with the sky, which is exact at any speed. three.js frustum culling is switched off, because it would use the undistorted positions.
+Phones get edges of at most 0.5 m on buildings and 0.25 m on towers and villagers. Desktops get half that, about 620k triangles. The flat ground has no mesh: it's computed per pixel together with the sky, which is exact at any speed. three.js frustum culling is switched off, because it would use the undistorted positions.
 
 ## 4. Movement and controls
 
 - **Desktop:** WASD, drag to look, Space to jump, Shift to sprint. The cursor is never captured, so the sliders stay usable while moving.
 - **Mobile:** left thumb joystick (push to the edge to sprint), right thumb look, jump button.
 - **Never reaching c:** the game sets a target `w`, and the real speed is `w / sqrt(1 + w²/c²)`. Walk is `w` = 3 m/s and sprint is 10 m/s. The same rule applies to falling and to every moving object.
-- **Smooth acceleration:** the image depends on velocity, so instant starts would make it snap.
+- **Smooth acceleration:** the image depends on velocity, so instant starts would make it snap. Running speeds up evenly in rapidity, the eyes follow the feet through a spring when jumping and landing, and below c = 8 m/s jumps get lower but take as long.
 - **Collision:** player box against axis-aligned boxes, in the village frame. Villagers and trams aren't solid.
 
 | Speed of light | Sprint speed |
@@ -135,7 +134,7 @@ Budget: under about 150k triangles. Buildings get edges of at most 0.5 m, towers
 
 The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) up to the real value. It never reaches 0: nothing could move and no light would ever arrive.
 
-**HUD:** current speed in m/s and as a percentage of c, speed of light, gamma, your clock against the village clock, and one line of instructions.
+**HUD:** current speed in m/s and as a fraction of c, gamma, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
 
 **Options:** speed of light, field of view, the five switches, exposure, mouse sensitivity, crosshair, sound.
 
@@ -154,13 +153,21 @@ The demo moves vertices. The reference works the opposite way round, so the two 
    - angles follow the aberration formula, and `D` the Doppler formula
    - a 300 K black body seen at `D` stays a black body at `D` x 300 K
    - a cube passing at right angles looks rotated by `asin(v/c)`
-   - a round trip leaves your watch behind by exactly gamma
+   - village time runs ahead of the player's by exactly gamma
    - at `D` = 1 the image matches the ordinary renderer
 4. **Side by side** with published relativistic renders and MIT's OpenRelativity, by eye only.
 
 The unit tests run on every deploy. The image comparison (`npm run compare`) runs locally, since it needs a GPU. Instead of colours it compares which point of which object each pixel sees, so errors come out in pixels.
 
-Results at 400 x 225: every case up to 0.89c, standing or moving, is within half a pixel for 99 % of the image. At 0.995c looking forward most of the image is exact, with small errors at the sides. At 0.995c looking backward the shapes agree but about a third of the image is off by over a pixel, because flat triangles stand in for strongly magnified curves.
+Results at 400 x 225, with the desktop mesh: at most 0.85 % of the image is off by more than a pixel in any case, and that worst case is looking backward at 0.995c.
+
+That worst case also shows that the remaining error is the mesh and not the physics, because it vanishes as the mesh gets finer:
+
+| Mesh | Typical error | Off by over a pixel |
+|---|---|---|
+| 1x (phones) | 0.53 px | 30 % |
+| 2x (desktop) | 0.12 px | 0.85 % |
+| 3x | 0.05 px | 0.39 % |
 
 Not covered: shadows of moving things, and moving objects with contraction switched off.
 
@@ -178,6 +185,7 @@ index.html         page, HUD and menu
 vendor/            three.js
 src/
   main.js          input and main loop
+  format.js        how speeds are written
   player.js        movement and collision
   village.js       materials and geometry
   mesh.js          subdivided mesh builder
@@ -198,7 +206,7 @@ Each phase ends with something that runs.
 1. **Walkable village.** Built and published. Page, scene, desktop controls, collisions, HUD, crosshair, deploy workflow, landscape, shadows, and the moving objects from phase 4 without relativity.
 2. **Static distortion.** Built. Boost in the vertex shader, contraction and delay switches, sky aberration, reference ray tracer. *Done when:* the page matches the reference at 0.5c, 0.9c and 0.995c, and edges look smooth.
 3. **Colour.** Material spectra, lookup texture, beaming, tone mapping, exposure. *Done when:* colours match the reference's full spectral integration and the view stays readable at 0.9c.
-4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation, your own watch. *Done when:* they match the reference and nothing jitters near c.
+4. **Relativistic motion.** Built together with phase 2, since the light delay switch needs it. Light delay and contraction for everything that moves, moving clocks, time dilation. *Done when:* they match the reference and nothing jitters near c.
 5. **Mobile and polish.** Touch controls, sound, performance pass on a real phone.
 6. **Blog post,** with screenshots of the finished thing.
 

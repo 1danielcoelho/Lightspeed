@@ -22,6 +22,7 @@ export const MATERIALS = [
   ['bluePaint', [0.03, 0.12, 0.45]],
   ['yellowPaint', [0.75, 0.45, 0.03]],
   ['greenPaint', [0.04, 0.28, 0.12]],
+  ['sign', [0, 0, 0]], // the shader writes the tram's speed on this one
   ['skin', [0.5, 0.28, 0.18]],
   ['hills', [0.09, 0.2, 0.045]], // the shader adds woods and haze
   ['clockFace', [0.85, 0.85, 0.83]], // the shader draws dial and hands on this one
@@ -30,8 +31,8 @@ export const MATERIALS = [
 export const MATERIAL_ID = Object.fromEntries(MATERIALS.map(([name], i) => [name, i]));
 const M = MATERIAL_ID;
 
-export function buildVillage() {
-  const mesh = new MeshBuilder();
+export function buildVillage(quality = 1) {
+  const mesh = new MeshBuilder(quality);
 
   // [x, z, width, depth, height, walls, roof]
   const houses = [
@@ -169,8 +170,8 @@ function addTree(mesh, x, z, scale) {
 export const FLAT_RADIUS = 72; // the hills start here, just outside the player's reach
 
 /** Rolling hills around the village with a few pines on them. Nobody can walk there. */
-export function buildHills() {
-  const mesh = new MeshBuilder();
+export function buildHills(quality = 1) {
+  const mesh = new MeshBuilder(quality);
   const height = (x, z) => {
     const r = Math.hypot(x, z);
     const t = Math.min(1, Math.max(0, (r - FLAT_RADIUS) / 130));

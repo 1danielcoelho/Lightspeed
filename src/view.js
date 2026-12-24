@@ -1,20 +1,20 @@
 // Everything three.js: turns the scene modules into meshes and draws them.
 
 import * as THREE from 'three';
-import { EYE_HEIGHT } from './player.js';
+import { formatFraction, formatSpeed } from './format.js';
 import { TRAM_RANGE } from './movers.js';
 import {
   SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
   worldVertex,
 } from './shader.js';
-import { MATERIALS, buildHills } from './village.js';
+import { MATERIALS } from './village.js';
 
 const SHADOW_MAP_SIZE = 4096;
 const SHADOW_MAP_RADIUS = 64; // m, covers the village and the tram sheds
 
 export class View {
   /** `check` draws raw positions instead of colours, to compare with the reference renderer. */
-  constructor(canvas, village, movers, check = false) {
+  constructor(canvas, village, movers, hills, check = false) {
     this.check = check;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.scene = new THREE.Scene();
@@ -33,6 +33,7 @@ export class View {
       uPivot: { value: motions.map((m) => new THREE.Vector4(...m.pivot, m.kind)) },
       uPhase: { value: motions.map(() => new THREE.Vector4()) },
       uMotionClock: { value: motions.map(() => new THREE.Vector2()) },
+      uSign: { value: createSign() },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
     };
@@ -41,7 +42,7 @@ export class View {
     const moversGeometry = toGeometry(movers.mesh);
     this.bakeShadows(villageGeometry);
     this.add(villageGeometry);
-    this.add(toGeometry(buildHills()));
+    this.add(toGeometry(hills));
     this.add(moversGeometry, { MOVING: 1 });
     if (!check) this.add(moversGeometry, { MOVING: 1, SHADOW: 1 });
     this.addBackground();
@@ -138,8 +139,7 @@ export class View {
 
   /** `time` is what the village clocks show, in s. `effects` holds the on/off switches. */
   draw(player, time, c, { contraction, delay }) {
-    const [x, y, z] = player.position;
-    this.camera.position.set(x, y + EYE_HEIGHT, z);
+    this.camera.position.set(...player.eye);
     this.camera.rotation.set(player.pitch, player.yaw, 0);
 
     const { uniforms } = this;
@@ -159,8 +159,36 @@ export class View {
       uniforms.uPhase.value[i].set(phase, m.strides, beta, Math.sqrt(Math.max(0, 1 - beta * beta)));
       uniforms.uMotionClock.value[i].set(reading(time - m.lag), m.clockRate / c);
     });
+    const tram = Math.abs(this.movers.motions[0].rate);
+    this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);
     this.renderer.render(this.scene, this.camera);
   }
+
+  /** The display on the side of the trams. */
+  writeSign(text) {
+    if (text === this.signText) return;
+    this.signText = text;
+    const texture = this.uniforms.uSign.value;
+    const context = texture.image.getContext('2d');
+    const { width, height } = texture.image;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = '#fff';
+    context.font = '600 80px system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(text, width / 2, height / 2, width - 24);
+    texture.needsUpdate = true;
+  }
+}
+
+function createSign() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 128;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 8;
+  return texture;
 }
 
 function toGeometry(builder) {

@@ -1,6 +1,6 @@
 // All GLSL lives here. Colours are linear until toDisplay().
 
-import { SLIDE_X, TURN_Y } from './movers.js';
+import { SIGN_LENGTH, SIGN_START, SLIDE_X, TURN_Y } from './movers.js';
 import { FLAT_RADIUS, MATERIALS, MATERIAL_ID, TRAM } from './village.js';
 
 // Direction towards the sun, not normalized
@@ -205,6 +205,7 @@ ${defines}
 uniform vec3 uPalette[${MATERIALS.length}];
 uniform sampler2DShadow uShadowMap; // baked once from the static village
 uniform mat4 uShadowMatrix;
+uniform sampler2D uSign; // white text on black
 out vec4 outColor;
 
 const vec3 SUN = vec3(1.0, 0.95, 0.86);
@@ -308,10 +309,19 @@ void main() {
 #else
   vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 reflectance = uPalette[vMaterial];
+  vec3 glow = vec3(0.0);
   if (vMaterial == M_CLOCKFACE) reflectance = clockColor(vUv, vClock.x - vDelay * vClock.y);
+  if (vMaterial == M_SIGN) {
+    // vUv spans the whole tram wall, 20 x 5 cells
+    vec2 cell = (vUv + 1.0) * vec2(10.0, 2.5);
+    vec2 p = vec2((cell.x - ${SIGN_START}.0) / ${SIGN_LENGTH}.0, cell.y / 2.0);
+    float text = texture(uSign, vec2(p.x, (p.y - 0.5) * 1.25 + 0.5)).r;
+    reflectance = uPalette[M_BLACKPAINT];
+    glow = 1.2 * text * uPalette[M_YELLOWPAINT];
+  }
   if (vMaterial == M_HILLS) reflectance = hillColor(vWorld);
   float sun = max(dot(n, SUN_DIRECTION), 0.0) * sunVisibility(vWorld, n);
-  outColor = vec4(toDisplay(lit(reflectance, n, sun)), 1.0);
+  outColor = vec4(toDisplay(lit(reflectance, n, sun) + glow), 1.0);
 #endif
 }
 `;

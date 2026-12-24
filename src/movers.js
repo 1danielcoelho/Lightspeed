@@ -10,11 +10,14 @@ export const TURN_Z = 2;
 
 const TAU = 2 * Math.PI;
 const TRAM_LENGTH = 10;
+// The speed display, in half-metre wall cells: 4 x 1 m, and below the windows
+export const SIGN_START = 11;
+export const SIGN_LENGTH = 8;
 export const TRAM_RANGE = TRAM.curtain + TRAM_LENGTH / 2 + 1; // fully behind the curtains
 
 export class Movers {
-  constructor() {
-    this.mesh = new MeshBuilder();
+  constructor(quality = 1) {
+    this.mesh = new MeshBuilder(quality);
     // kind, pivot, phase
     // speed, radius: intended speed in m/s, measured at this radius
     // strides: limb swings per turn
@@ -93,6 +96,7 @@ export class Movers {
     const [mesh, half, side] = [this.mesh, TRAM_LENGTH / 2, 1.1];
     mesh.box([-half + 0.3, 0.12, -0.9], [half - 0.3, 0.5, 0.9], M.blackPaint, M.blackPaint, false);
     const wall = (column, row, columns) => {
+      if (row < 2 && column >= SIGN_START && column < SIGN_START + SIGN_LENGTH) return M.sign;
       const door = column === 9 || column === 10;
       const pillar = column % 4 === 0 || column === columns - 1;
       return row >= 2 && row <= 3 && !pillar ? M.glass : door ? M.slate : paint;

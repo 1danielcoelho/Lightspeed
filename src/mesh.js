@@ -4,7 +4,9 @@
 const MAX_EDGE = 0.5; // m
 
 export class MeshBuilder {
-  constructor() {
+  /** `quality` multiplies how finely everything is split. The shapes stay the same. */
+  constructor(quality = 1) {
+    this.quality = quality;
     this.positions = [];
     this.normals = [];
     this.uvs = [];
@@ -38,11 +40,12 @@ export class MeshBuilder {
       for (let column = 0; column < columns; column++) {
         const id = typeof material === 'function' ? material(column, row, columns, rows) : material;
         const first = this.positions.length / 3;
-        const side = this.detail + 1;
+        const splits = this.detail * this.quality;
+        const side = splits + 1;
         for (let j = 0; j < side; j++) {
           for (let i = 0; i < side; i++) {
-            const u = (column + i / this.detail) / columns;
-            const v = (row + j / this.detail) / rows;
+            const u = (column + i / splits) / columns;
+            const v = (row + j / splits) / rows;
             this.positions.push(...point(u, v));
             this.normals.push(...n);
             this.uvs.push(u * 2 - 1, v * 2 - 1);

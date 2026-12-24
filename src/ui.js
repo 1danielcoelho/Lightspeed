@@ -1,5 +1,7 @@
 // The panel with the readouts and the options.
 
+import { formatFraction, formatSpeed } from './format.js';
+
 const REAL_C = 299792458;
 const $ = (id) => document.getElementById(id);
 
@@ -43,36 +45,10 @@ export class UI {
     this.read();
   }
 
-  updateHud(speed, gamma, watch, time) {
+  updateHud(speed, gamma) {
     const { c } = this.settings;
-    $('speed').textContent = `${speed.toFixed(1)} m/s`;
+    $('speed').textContent = formatSpeed(speed);
     $('fraction').textContent = formatFraction(speed / c);
     $('gamma').textContent = gamma.toFixed(2);
-    $('watch').textContent = formatTime(watch);
-    $('village').textContent = formatTime(time);
-    const lost = time - watch;
-    $('lost').textContent = lost < 0.05 ? '' : `Your watch is ${formatDuration(lost)} behind`;
   }
-}
-
-function formatSpeed(v) {
-  if (v < 100) return `${v.toFixed(1)} m/s`;
-  if (v < 10000) return `${Math.round(v)} m/s`;
-  return `${Math.round(v / 1000).toLocaleString('en')} km/s`;
-}
-
-function formatTime(seconds) {
-  const s = Math.floor(seconds) % 86400;
-  return [s / 3600, (s / 60) % 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':');
-}
-
-function formatDuration(seconds) {
-  if (seconds < 60) return `${seconds.toFixed(1)} s`;
-  return `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
-}
-
-function formatFraction(beta) {
-  // Round down, so the display never claims 1.00c, and show more digits when it gets close
-  const scale = beta < 0.99 ? 100 : 10000;
-  return `${(Math.floor(beta * scale) / scale).toFixed(beta < 0.99 ? 2 : 4)}c`;
 }

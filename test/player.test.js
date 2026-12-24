@@ -45,10 +45,30 @@ test('jumping leaves the ground and lands again', () => {
   assert.ok(player.grounded);
 });
 
-test('a run leaves your watch behind by a factor gamma, unless dilation is off', () => {
+test('the view never changes speed abruptly, however slow light is', () => {
+  for (const c of [1, 3, 8, 30]) {
+    const player = new Player([]);
+    player.update(1 / 60, still, c);
+    let before = [...player.velocity(c)];
+    for (let i = 0; i < 240; i++) {
+      const input = i > 20 && i < 120 ? { ...sprint, jump: i > 60 } : still;
+      player.update(1 / 60, input, c);
+      const after = player.velocity(c);
+      // Relative speed of the camera between two frames
+      const [a, b] = [before, after].map((v) => v.map((x) => x / c));
+      const g = (v) => 1 / Math.sqrt(1 - v.reduce((sum, x) => sum + x * x, 0));
+      const relative = g(a) * g(b) * (1 - a.reduce((sum, x, k) => sum + x * b[k], 0));
+      const change = Math.sqrt(Math.max(0, 1 - 1 / relative ** 2));
+      assert.ok(change < 0.4, `${change.toFixed(2)}c in one frame at c = ${c}`);
+      before = [...after];
+    }
+  }
+});
+
+test('village time runs ahead of yours by a factor gamma, unless dilation is off', () => {
   const player = new Player([]);
-  player.w = [0, 0, -10];
   const c = 5;
+  player.w = [0, 0, -10];
   let village = 0;
   for (let i = 0; i < 300; i++) village += player.update(1 / 60, sprint, c);
   assert.ok(Math.abs(village / 5 - Math.hypot(1, SPRINT / c)) < 0.01);

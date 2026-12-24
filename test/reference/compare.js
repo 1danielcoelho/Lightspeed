@@ -1,6 +1,7 @@
 // Renders every case with the real page (in headless Chrome) and with the reference tracer,
 // then measures how far apart they are on screen. Usage: npm run compare [part of a case name]
-// Set CHROME if the browser isn't found. Pictures go to test/reference/out/.
+// QUALITY sets how finely the meshes are split: 2 is what desktops get and the default, 1 is
+// for phones. Errors that shrink as it goes up are the mesh's fault, not the physics'. Set CHROME if the browser isn't found. Pictures go to test/reference/out/.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ import { Triangles, lorentzMatrix, toBodies, trace, viewPath } from './tracer.js
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const BAND = 15; // rows per piece of work
+const QUALITY = Number(process.env.QUALITY ?? 2);
 
 if (isMainThread) await main();
 else serveJobs();
@@ -24,7 +26,7 @@ else serveJobs();
 
 /** Worker: renders bands and compares images as asked, until told to stop. */
 function serveJobs() {
-  const [village, hills] = [buildVillage(), buildHills()];
+  const [village, hills] = [buildVillage(QUALITY), buildHills(QUALITY)];
   const offset = village.positions.length / 3;
   const scenery = new Triangles(
     village.positions.concat(hills.positions),
@@ -40,7 +42,7 @@ function serveJobs() {
 
 /** Same layout as the page's CHECK output: body position, then material and motion. */
 function renderBand(options, first, scenery) {
-  const { movers, player, eye, c, effects } = setUp(options);
+  const { movers, player, eye, c, effects } = setUp(options, QUALITY);
   const bodies = toBodies(movers, c);
   const matrix = lorentzMatrix(player.velocity(c).map((v) => v / c));
   const rows = Math.min(BAND, HEIGHT - first);
@@ -258,7 +260,7 @@ async function main() {
   const pages = {};
   let page;
   try {
-    page = await openPage(`http://127.0.0.1:${server.address().port}/test/reference/page.html`);
+    page = await openPage(`http://127.0.0.1:${server.address().port}/test/reference/page.html?quality=${QUALITY}`);
     for (const name of names) {
       const bytes = Buffer.from(await page.evaluate(`capture(${JSON.stringify(name)})`), 'base64');
       pages[name] = new Float32Array(new Uint8Array(bytes).buffer);
@@ -283,11 +285,11 @@ async function main() {
     const sorted = errors.toSorted();
     const quantile = (q) => sorted[Math.floor(q * (sorted.length - 1))].toFixed(3).padStart(8);
     const bad = errors.reduce((n, e) => n + (e > 1), 0) / errors.length;
-    failed ||= bad > (CASES[name].limit ?? 0.02);
+    failed ||= bad > 0.02;
     console.log(`${name.padEnd(32)} ${quantile(0.5)} ${quantile(0.99)} ${(100 * bad).toFixed(2).padStart(10)} %`);
   }
   if (failed) {
-    console.error('\nSome image is off by over a pixel in more places than allowed.');
+    console.error('\nMore than 2 % of some image is off by over a pixel.');
     process.exitCode = 1;
   }
 }
