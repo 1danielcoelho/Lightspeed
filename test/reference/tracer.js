@@ -124,13 +124,15 @@ export function toBodies(movers, c) {
     const v = mesh.indices[i];
     if (motions[mesh.motions[v]].lap) continue; // copies for the page's benefit
     const swing = mesh.swings.slice(2 * v, 2 * v + 2);
-    const key = `${mesh.motions[v]} ${swing}`;
-    if (!groups.has(key)) groups.set(key, { index: mesh.motions[v], swing, indices: [] });
+    const spar = mesh.spars.slice(2 * v, 2 * v + 2);
+    const key = `${mesh.motions[v]} ${swing} ${spar}`;
+    if (!groups.has(key)) groups.set(key, { index: mesh.motions[v], swing, spar, indices: [] });
     groups.get(key).indices.push(...mesh.indices.slice(i, i + 3));
   }
-  return [...groups.values()].map(({ index, swing, indices }) => ({
+  return [...groups.values()].map(({ index, swing, spar, indices }) => ({
     index,
     swing,
+    spar: Math.hypot(...spar) ? spar : null,
     motion: motions[index],
     rate: motions[index].rate / c,
     triangles: new Triangles(mesh.positions, indices, mesh.materials),
@@ -140,8 +142,8 @@ export function toBodies(movers, c) {
 /** First thing on the path from `eye`: {s, material, motion, position}, position in body space. */
 export function trace(eye, path, staticTriangles, bodies) {
   let best = { s: FAR, material: -1, motion: -1, position: path.a };
-  const consider = (hit, motion, swing) => {
-    if (hit && hit.s < best.s) best = { ...hit, motion, swing };
+  const consider = (hit, motion, body) => {
+    if (hit && hit.s < best.s) best = { ...hit, motion, body };
   };
   if (path.a[1] < 0) {
     const s = -eye[1] / path.a[1];
@@ -151,13 +153,14 @@ export function trace(eye, path, staticTriangles, bodies) {
   consider(staticTriangles.hit(eye, path.a, 0, best.s), -1);
   for (const body of bodies) {
     if (body.motion.kind === SLIDE_X) traceSliding(eye, path, body, best.s, consider);
-    else consider(traceTurning(eye, path, body, best.s), body.index, body.swing);
+    else consider(traceTurning(eye, path, body, best.s), body.index, body);
   }
   return best;
 }
 
 /** In a tram's own frame the tram is at rest and the path is still a straight line. */
-function traceSliding(eye, { a, b }, { motion, rate, triangles, index }, max, consider) {
+function traceSliding(eye, { a, b }, body, max, consider) {
+  const { motion, rate, triangles, index } = body;
   const gamma = 1 / Math.sqrt(1 - rate * rate);
   // Only the part of the path between the sheds
   let [min, end] = [0, max];
@@ -168,7 +171,7 @@ function traceSliding(eye, { a, b }, { motion, rate, triangles, index }, max, co
     const x = eye[0] - (motion.phase + trip * 2 * TRAM_RANGE);
     const origin = [gamma * x, eye[1] - motion.pivot[1], eye[2] - motion.pivot[2]];
     const direction = [gamma * (a[0] - rate * b), a[1], a[2]];
-    consider(triangles.hit(origin, direction, min, end), index, [0, 0]);
+    consider(triangles.hit(origin, direction, min, end), index, body);
   }
 }
 
@@ -179,9 +182,35 @@ function bounce(motion, rate, phase) {
   return { y: 4 * motion.height * t * (1 - t), squash: Math.sqrt(1 - beta * beta) };
 }
 
+/**
+ * Length of a slat on a turning windmill, as measured by the slat itself, from the spar to where
+ * it is `s` away from it in the village. `h` is how far up the spar it is fixed. Every small
+ * piece is measured in the frame it is momentarily at rest in.
+ */
+export function slatLength(s, h, rate) {
+  const STEPS = 16;
+  let sum = 0;
+  for (let i = 0; i <= STEPS; i++) {
+    const x = (s * i) / STEPS;
+    const along = rate * h; // the part of the velocity along the slat
+    const gamma2 = 1 / Math.max(1 - rate * rate * (h * h + x * x), 1e-6);
+    sum += Math.sqrt(1 + gamma2 * along * along) * (i === 0 || i === STEPS ? 1 : i % 2 ? 4 : 2);
+  }
+  return (sum * s) / (3 * STEPS);
+}
+
+/** Splits a point of a sail into its place along the spar and across it. */
+function onSpar([x, y], [sx, sy]) {
+  return [x * sx + y * sy, x * sy - y * sx];
+}
+
+function offSpar(h, s, [sx, sy]) {
+  return [h * sx + s * sy, h * sy - s * sx];
+}
+
 /** Seen from an accelerating body the path is curved, so follow it in short straight pieces. */
-function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
-  const STEP = 0.04;
+function traceTurning(eye, { a, b }, { motion, rate, swing, spar, triangles }, max) {
+  const STEP = spar ? 0.01 : 0.04; // a sail's own lengths can be several times longer
   // How fast path and body can approach, relative to light. The ball is measured unsquashed,
   // which makes distances look up to twice as long.
   const closing = motion.kind === BOUNCE ? 4.4 : 2.2;
@@ -202,6 +231,11 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
     }
     return [x, y, z];
   };
+  const uncontract = (p) => {
+    if (!spar) return p;
+    const [h, across] = onSpar(p, spar);
+    return [...offSpar(h, slatLength(across, h, rate), spar), p[2]];
+  };
   // The whole body stays within `reach` of its pivot, so only that part of the path matters
   const reach = Math.hypot(...triangles.centre) + triangles.radius + motion.height + 1;
   const middle = -dot(start, a);
@@ -217,7 +251,8 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
       s += Math.max(gap / closing, 1e-3);
       continue;
     }
-    const hit = triangles.hit(p, add(toBody(s + STEP), p, -1), 0, 1);
+    const [from, to] = [p, toBody(s + STEP)].map(uncontract);
+    const hit = triangles.hit(from, add(to, from, -1), 0, 1);
     if (hit) return { ...hit, s: s + hit.s * STEP };
     s += STEP;
   }
@@ -225,7 +260,17 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
 }
 
 /** Where a point of a body is in the village when the phase is `phase`. */
-function placeInVillage([x, y, z], { motion, rate, swing }, phase) {
+function placeInVillage([x, y, z], { motion, rate, swing, spar }, phase) {
+  if (spar) {
+    const [h, length] = onSpar([x, y], spar);
+    let [low, high] = [Math.min(0, length), Math.max(0, length)];
+    for (let i = 0; i < 50; i++) {
+      const s = (low + high) / 2;
+      if (slatLength(s, h, rate) < length) low = s;
+      else high = s;
+    }
+    [x, y] = offSpar(h, low, spar);
+  }
   if (swing[0]) {
     const angle = swing[0] * Math.sin(phase * motion.strides);
     const dy = y - swing[1];
@@ -245,11 +290,11 @@ function placeInVillage([x, y, z], { motion, rate, swing }, phase) {
  * Frequency seen over frequency sent, from the invariant product of the light's four-momentum
  * with the four-velocity of whatever sent it.
  */
-export function dopplerFactor(d, matrix, hit, bodies) {
+export function dopplerFactor(d, matrix, hit) {
   const [energy, ...momentum] = matrix.map((row) => row[0] - row[1] * d[0] - row[2] * d[1] - row[3] * d[2]);
   let velocity = [0, 0, 0];
   if (hit.motion >= 0) {
-    const body = bodies.find((b) => b.index === hit.motion && b.swing.join() === hit.swing.join());
+    const { body } = hit;
     const phase = body.motion.phase - body.rate * hit.s;
     const h = 1e-4;
     const [p, q] = [h, -h].map((dt) => placeInVillage(hit.position, body, phase + body.rate * dt));

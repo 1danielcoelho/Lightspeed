@@ -95,6 +95,7 @@ uniform vec4 uClock[2]; // central tower, other towers
 #ifdef MOVING
 in float motion;
 in vec2 swing;
+in vec2 spar;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
 // phase now, limb swings per turn or height of bounce, phase per metre of delay, 1/gamma
 uniform vec4 uPhase[${motionCount}];
@@ -109,6 +110,23 @@ vec3 flatten(vec3 p) {
 }
 
 mat2 rotation(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
+
+// Length contraction of a turning windmill sail. It consists of thin slats, each fixed to the
+// spar at one point and otherwise free to get shorter. The slat at height h has a rest length of
+//   integral of sqrt((1 - w²s²) / (1 - w²(h² + s²))) ds
+// along it, with w the turning rate in units of c. That is an elliptic integral, E(angle, k) / w
+// with s = k / w * sin(angle). Its inverse is a series in w * length, which is at most 0.2: the
+// terms left out are worth micrometres.
+vec2 contractSlat(vec2 p, float w) {
+  vec2 across = vec2(spar.y, -spar.x);
+  float h = dot(p, spar);
+  float q = w * dot(p, across);
+  float k2 = 1.0 - w * w * h * h;
+  float q2 = q * q;
+  float angle = q * (1.0 + q2 * k2 * (1.0 / 6.0 + q2 * (13.0 * k2 - 4.0) / 120.0));
+  float s = abs(w) < 1e-6 ? dot(p, across) : sqrt(k2) / w * sin(angle);
+  return h * spar + s * across;
+}
 
 // Where this vertex was in the village, a given delay ago
 vec3 place(int i, float delay, inout vec3 n) {
@@ -131,6 +149,7 @@ vec3 place(int i, float delay, inout vec3 n) {
     if (uContraction) p.y *= sqrt(1.0 - speed * speed);
     p.y += 4.0 * height * t * (1.0 - t);
   } else {
+    if (uContraction && spar != vec2(0.0)) p.xy = contractSlat(p.xy, uPhase[i].z);
     mat2 turn = rotation(phase);
     if (kind == ${TURN_Y}) {
       p.zx = turn * p.zx;

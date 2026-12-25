@@ -23,6 +23,8 @@ export const CASES = {
   'cube and ball, c = 3': { at: [5.5, 0, 9.5], yaw: 0.05, run: [2, 0, -3], c: 3, t: 2.1 },
   // The nearest part is seen to bounce first
   'ball halfway through a bounce, c = 5': { at: [2.6, 0, 7.6], yaw: 0, pitch: -0.55, run: [0, 0, 0], c: 5, t: 0.4 },
+  'under the windmill, c = 2.4': { at: [6.5, 0, -10.8], yaw: 0.1, pitch: 0.9, run: [0, 0, 0], c: 2.4, t: 5 },
+  'running past the windmill, c = 1': { at: [9, 0, -7], yaw: 0.35, pitch: 0.6, run: [-1, 0, -1], c: 1, t: 9 },
   'jumping by the trams at 0.89c': { at: [-20, 1, 13.9], yaw: -1.8, run: [9, 4, 0], c: 5, t: 3 },
   'contraction only, 0.89c': {
     at: plaza, yaw: 0.15, run: [0, 0, -10], c: 5, effects: { ...on, delay: false },

@@ -1,6 +1,7 @@
 {
   "name": "lightspeed",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "python -m http.server 8000",

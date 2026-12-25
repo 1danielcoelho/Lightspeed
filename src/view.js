@@ -232,6 +232,7 @@ function toGeometry(builder) {
   add('material', builder.materials, 1);
   add('motion', builder.motions, 1);
   add('swing', builder.swings, 2);
+  add('spar', builder.spars, 2);
   geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(builder.indices), 1));
   return geometry;
 }

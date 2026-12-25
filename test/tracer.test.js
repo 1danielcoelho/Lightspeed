@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MeshBuilder } from '../src/mesh.js';
 import { SLIDE_X } from '../src/movers.js';
-import { Triangles, dopplerFactor, lorentzMatrix, trace, viewPath } from './reference/tracer.js';
+import { Triangles, dopplerFactor, lorentzMatrix, slatLength, trace, viewPath } from './reference/tracer.js';
 
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) < tolerance, `${message}: ${a} vs ${b}`);
 
@@ -64,13 +64,22 @@ test('Doppler factors match the textbook', () => {
     const gamma = 1 / Math.sqrt(1 - beta * beta);
     const scenery = { motion: -1 };
     const matrix = lorentzMatrix([beta, 0, 0]);
-    near(dopplerFactor([1, 0, 0], matrix, scenery, []), Math.sqrt((1 + beta) / (1 - beta)), 1e-9, 'ahead');
-    near(dopplerFactor([-1, 0, 0], matrix, scenery, []), Math.sqrt((1 - beta) / (1 + beta)), 1e-9, 'behind');
-    near(dopplerFactor([0, 1, 0], matrix, scenery, []), 1 / gamma, 1e-9, 'sideways');
+    near(dopplerFactor([1, 0, 0], matrix, scenery), Math.sqrt((1 + beta) / (1 - beta)), 1e-9, 'ahead');
+    near(dopplerFactor([-1, 0, 0], matrix, scenery), Math.sqrt((1 - beta) / (1 + beta)), 1e-9, 'behind');
+    near(dopplerFactor([0, 1, 0], matrix, scenery), 1 / gamma, 1e-9, 'sideways');
     // Something moving past a camera at rest shows pure time dilation
     const motion = { kind: SLIDE_X, phase: 0, strides: 0 };
     const body = { index: 0, motion, rate: beta, swing: [0, 0] };
-    const hit = { motion: 0, swing: [0, 0], s: 5, position: [0, 0, 0] };
-    near(dopplerFactor([0, 0, -1], lorentzMatrix([0, 0, 0]), hit, [body]), 1 / gamma, 1e-6, 'passing');
+    const hit = { motion: 0, body, s: 5, position: [0, 0, 0] };
+    near(dopplerFactor([0, 0, -1], lorentzMatrix([0, 0, 0]), hit), 1 / gamma, 1e-6, 'passing');
   }
+});
+
+test('a slat on a turning windmill contracts by gamma if it is short, and a little more if long', () => {
+  for (const beta of [0.3, 0.9, 0.98]) {
+    const gamma = 1 / Math.sqrt(1 - beta * beta);
+    near(slatLength(0.001, 5.5, beta / 5.5) / 0.001, gamma, 1e-4 * gamma, 'short');
+    assert.ok(slatLength(0.5, 5.5, beta / 5.5) > 0.5 * gamma); // its outer end moves faster
+  }
+  near(slatLength(1.2, 0, 0.17), 1.2, 1e-9, 'at the axis it only moves sideways');
 });

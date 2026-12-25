@@ -50,7 +50,7 @@ function renderBand(options, first, scenery) {
       const d = pixelDirection(player, column, first + row);
       const hit = trace(eye, viewPath(d, matrix, effects.delay), scenery, bodies);
       const id = hit.material < 0 ? hit.material : hit.material + 100 * (hit.motion + 1);
-      const shift = effects.delay ? dopplerFactor(d, matrix, hit, bodies) : NaN;
+      const shift = effects.delay ? dopplerFactor(d, matrix, hit) : NaN;
       pixels.set([...hit.position, id, shift], 5 * (row * WIDTH + column));
     }
   }

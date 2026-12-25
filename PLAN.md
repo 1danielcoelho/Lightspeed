@@ -112,11 +112,13 @@ All motion is an explicit function of time, so the shader can evaluate any past 
 - **Straight lines** (tram): closed-form solution.
 - **Circles and rotation** (windmill, carousel, villagers): numerical solve. Plain Newton iteration diverges for fast rotation. Five bisection steps and four of the Illinois method stay within 4 mm on the real meshes at c = 1 m/s.
 
+The windmill's sails are made of thin slats, each fixed to the spar at one point and otherwise free to get shorter. That has an exact solution: each small piece of a slat has its normal length in the frame it is momentarily at rest in. Added up, this gives an elliptic integral, and the shader uses its inverse. At c = 1 m/s the 1.2 m slats at the tips shrink to 0.34 m. The spars keep their length, because they move at right angles to it.
+
 ### Approximations we accept
 
 - Lighting is a fixed sun. Static shadows are baked into a depth map once at startup and looked up by a surface's position in the village, so distortion can't detach them.
 - Moving things cast a shadow on the ground only, as if sunlight arrived instantly. They don't shade each other or the houses.
-- Rotating objects follow their village-frame paths and aren't contracted, since a rigid spinning body isn't well defined in relativity.
+- The carousel, the cube and the villagers aren't contracted by their own turning. A spinning solid can't contract freely in all places at once, so the right shape would depend on how it's built and stretched. The windmill's sails are different, see below.
 - Moving things are lit as if they were at rest.
 - Sky light counts double, to stand in for light bouncing between surfaces.
 - A bounce reverses the ball's speed instantly. A real one would squash for a moment.

@@ -9,5 +9,7 @@ Walk around a small village where you choose the speed of light. See [PLAN.md](P
 
 `src/spectra-data.js` is generated from public measurements by `tools/make-spectra.py`, which lists the sources.
 
-`vendor/three.min.js` is three.js 0.188.0, made from the npm package with
+MIT licensed, see [LICENSE](LICENSE).
+
+`vendor/three.min.js` is three.js 0.188.0 ([its license](vendor/three.LICENSE.txt)), made from the npm package with
 `bun build build/three.module.js --minify --outfile three.min.js`.

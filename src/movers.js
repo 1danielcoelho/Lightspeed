@@ -146,11 +146,13 @@ export class Movers {
     for (let i = 0; i < 4; i++) {
       const [cos, sin] = [Math.cos((i * TAU) / 4), Math.sin((i * TAU) / 4)];
       mesh.transform = ([px, py, pz]) => [px * cos - py * sin, px * sin + py * cos, pz];
+      mesh.spar = [-sin, cos];
       mesh.box([-0.08, 0, -0.08], [0.08, reach, 0.08], M.wood, M.wood, false);
       // Sail made of slats, so that bending is easy to see
       const sail = (column, row) => (row % 2 ? M.whitePaint : M.redPaint);
       mesh.quad([0.08, 1, 0], [1.2, 1, 0], [1.2, reach, 0], [0.08, reach, 0], sail);
     }
+    mesh.spar = [0, 0];
     mesh.transform = (point) => point;
   }
 
