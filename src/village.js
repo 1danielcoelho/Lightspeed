@@ -77,8 +77,8 @@ export const CAROUSEL = {
   ],
 };
 export const CUBE = { x: 8.6, z: 6.2, y: 1.75, side: 1.3 };
-// Two wheels side by side: one on spokes with its rim cut into bricks, and one solid disc
-export const WHEELS = { spoked: 6.6, solid: 9.1, y: 1.6, z: -3.5, radius: 1.15, rim: 0.18, depth: 0.16, spokes: 16 };
+// Two wheels side by side, one on spokes and one solid. `spoke` is how thick one is.
+export const WHEELS = { spoked: 6.6, solid: 9.1, y: 1.6, z: -3.5, radius: 1.15, rim: 0.18, depth: 0.16, spokes: 16, spoke: 0.04 };
 export const BALL = { x: 2.6, z: 5.8, radius: 0.5, height: 2.2 };
 // Dial radii in m: the central tower, the other towers, the trams and carousel. The rest are
 // shares of that radius: length and half width of the red hands, and how far their round tips reach

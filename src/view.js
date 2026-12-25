@@ -12,7 +12,7 @@ import {
 import { buildLookup } from './spectrum.js';
 import { Resolution } from './resolution.js';
 
-const MOTION_OF = { cube: 'cube', disc: 'disc', brick: 'wheel' }; // all others are on the carousel
+const MOTION_OF = { cube: 'cube', disc: 'disc', rim: 'wheel', spoke: 'wheel' }; // all others are on the carousel
 const SHADOW_MAP_RADIUS = 64; // m, covers the village and the tram sheds
 
 export class View {

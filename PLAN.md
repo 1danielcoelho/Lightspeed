@@ -116,21 +116,25 @@ The windmill's sails are made of thin slats, each fixed to the spar at one point
 
 ### Turning solids
 
-A turning disc is Ehrenfest's paradox: its rim moves along itself and should get shorter, but the radius shouldn't. Two wheels in the village show both ways out:
+A turning disc is Ehrenfest's paradox: its rim moves along itself and should get shorter, but the radius shouldn't. In a solid piece both can't happen, so the rim acts like a tightening hoop. How far it gets depends on what resists it, which is why there are two wheels in the village:
 
-- **The spoked wheel** has a rim of 16 separate bricks. Each one gets shorter, and gaps open between them. The rim's radius stays the same.
-- **The solid disc** can't open gaps. Its rim pulls everything inside it inwards, so the whole disc shrinks, to 84 % at c = 1 m/s. The black ring behind it shows its size at rest.
+- **The one on spokes** shrinks to 78 % at c = 1 m/s. Nothing but thin spokes stop its rim, and with no resistance at all it would be 73 %.
+- **The solid disc** shrinks to 84 %. All of its inside has to be squeezed as well.
 
-So what a solid does depends on what holds it together. Here all of them are infinitely rigid: every small piece tries to keep its normal lengths in the frame it is momentarily at rest in, and where they can't all have that, the solid takes the shape with the least strain (the squared distance from being unstrained, added up over its volume). Forces like the centrifugal one are nothing compared to such a material's own. Any real one would be dust long before.
+The black rings behind them show their size at rest.
+
+All solids here are infinitely rigid: every small piece tries to keep its normal lengths in the frame it is momentarily at rest in, and where they can't all have that, the solid takes the shape with the least strain (the squared distance from being unstrained, added up over its volume). At low speeds this makes the disc shrink by (v/c)²/8, which is what Eddington found in 1922.
+
+**This is an idealisation that relativity itself rules out.** In such a material a push would travel faster than light. In the stiffest one possible, where sound travels at c, the centrifugal force can't be ignored, and according to Hill (1946) it just cancels the shrinking. Any real disc would expand and break long before. So the shapes show the effect of length contraction alone, and nobody could ever see them.
 
 `tools/solve-shape.mjs` finds that shape with Newton's method, as a polynomial in the position within the solid. `tools/make-shapes.mjs` does so for each solid at nine speeds and writes `src/shapes-data.js`. The page interpolates between them for the current speed of light, and the shader evaluates the polynomial for each vertex. Nothing is tuned: the only input is the solid's geometry.
 
 What has to be said besides "rigid" is what holds a solid in place. Left completely free, a disc would avoid most of its strain by buckling into a saddle, and the cube by leaning to one side. So:
 
 - discs stay flat, as if between guides
-- the cube and the discs keep their symmetry, and the cube turns about its diagonal
+- the cube keeps its symmetry and turns about its diagonal, and the rim on spokes stays round (between them it would bulge by up to 6 mm)
 - the carousel's pillar and poles hold its platform and roof at their heights
-- horses, their clock and the bricks are fixed to their pole or spoke, but can otherwise change shape freely
+- horses and their clock are fixed to their poles, but can otherwise change shape freely
 
 At c = 1 m/s the carousel's platform shrinks from 3 m to 2.59 m, with its rim at 0.76c. The cube turns more slowly and mostly bends: its corners move in by 4 %.
 
@@ -153,7 +157,7 @@ A village square about 60 m across, with each piece there to show something:
 - **Eight clock towers:** delay, dilation and simultaneity.
 - **Two trams running straight through, between two tunnels:** contraction and Terrell rotation while you stand still.
 - **A windmill and a carousel:** bent spokes from light delay.
-- **A wheel with a rim of bricks next to a solid disc:** what contraction does to things that turn.
+- **A wheel on spokes next to a solid disc:** what contraction does to things that turn.
 - **A cube turning on its corner and a bouncing striped ball** in the square: simple shapes that are easy to compare with textbook pictures. A sphere should always have a round outline. When the ball bounces, you see its nearest part turn around first, so for a moment it seems to turn inside out.
 - **A few blocky villagers** walking loops, plus trees and lamp posts.
 - **Hills with pines** beyond the player's reach, for a horizon.
@@ -203,7 +207,7 @@ The demo moves vertices. The reference works the opposite way round, so the two 
    - a 300 K black body seen at `D` stays a black body at `D` x 300 K
    - a cube passing at right angles looks rotated by `asin(v/c)`
    - village time runs ahead of the player's by exactly gamma
-   - the solid disc satisfies its force balance, solved separately by a different method
+   - both wheels satisfy their force balance, solved separately by a different method, and at low speeds the disc matches Eddington's result
    - a thin pole on the carousel gets narrower by gamma
    - at `D` = 1 the image matches the ordinary renderer
 4. **Side by side** with published relativistic renders and MIT's OpenRelativity, by eye only.

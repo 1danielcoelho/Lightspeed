@@ -251,59 +251,51 @@ export class Movers {
   }
 
   /**
-   * The bricks of the spoked wheel can all get shorter, so gaps open between them. The solid disc
-   * can't do that. Its whole rim has to shrink, against the resistance of everything inside it.
+   * Both rims should get shorter, and pull inwards. The spokes resist less than the solid disc, so
+   * the wheel that has them shrinks more.
    */
-  addWheels({ spoked, solid, y, z, radius, rim, depth, spokes }) {
+  addWheels({ spoked, solid, y, z, radius, rim, depth, spokes, spoke }) {
     const mesh = this.mesh;
-    const half = depth / 2;
-    const at = (r, angle, height) => [r * Math.sin(angle), r * Math.cos(angle), height];
     const step = TAU / spokes;
+    const inner = radius - rim;
 
     this.begin({ kind: TURN_Z, pivot: [spoked, y, z], speed: -2.5, radius });
     this.solids.wheel = mesh.motion;
     for (let k = 0; k < spokes; k++) {
       const [cos, sin] = [Math.cos(k * step), Math.sin(k * step)];
       mesh.spar = [sin, cos];
-      mesh.shape = SLAT; // thin across, so it gets narrower the same way
+      mesh.shape = shapeId('spoke');
       mesh.transform = ([px, py, pz]) => [px * cos + py * sin, py * cos - px * sin, pz];
-      mesh.box([-0.02, 0.05, -0.02], [0.02, radius - rim, 0.02], M.wood, M.wood, false);
+      mesh.box([-spoke / 2, 0.05, -spoke / 2], [spoke / 2, inner, spoke / 2], M.wood, M.wood, false);
       mesh.transform = (point) => point;
-      mesh.shape = shapeId('brick');
-      this.addArc(at, radius - rim, radius, (k - 0.5) * step, (k + 0.5) * step, half, 4, k % 2 ? M.redPaint : M.whitePaint, true);
+      mesh.shape = shapeId('rim');
+      this.addArc(inner, radius, k * step, step, depth, k % 2 ? M.redPaint : M.whitePaint);
     }
 
     this.begin({ kind: TURN_Z, pivot: [solid, y, z], speed: -2.5, radius });
     this.solids.disc = mesh.motion;
-    mesh.spar = [0, 1];
     mesh.shape = shapeId('disc');
-    const edge = (radius - rim) / 3;
     for (let k = 0; k < spokes; k++) {
-      // Painted like the other wheel
-      const [from, to] = [(k - 0.5) * step, (k + 0.5) * step];
-      const paint = k % 2 ? M.redPaint : M.whitePaint;
-      this.addArc(at, radius - rim, radius, from, to, half, 4, paint, false);
+      this.addArc(inner, radius, k * step, step, depth, k % 2 ? M.redPaint : M.whitePaint);
       for (let ring = 0; ring < 3; ring++) {
-        this.addArc(at, Math.max(0.001, ring * edge), (ring + 1) * edge, from, to, half, 4, k % 2 ? M.bluePaint : M.yellowPaint, false);
+        const [from, to] = [Math.max(0.001, (ring * inner) / 3), ((ring + 1) * inner) / 3];
+        this.addArc(from, to, k * step, step, depth, k % 2 ? M.bluePaint : M.yellowPaint);
       }
     }
     mesh.shape = 0;
   }
 
-  /** Part of a flat ring. `open` ones have ends, others only the outside. */
-  addArc(at, inner, outer, from, to, half, pieces, paint, open) {
-    const mesh = this.mesh;
-    const width = (to - from) / pieces;
-    for (let i = 0; i < pieces; i++) {
-      const [p, q] = [from + i * width, from + (i + 1) * width];
-      mesh.quad(at(outer, q, half), at(outer, p, half), at(inner, p, half), at(inner, q, half), paint, 0.25);
-      mesh.quad(at(outer, p, -half), at(outer, q, -half), at(inner, q, -half), at(inner, p, -half), paint, 0.25);
-      mesh.quad(at(outer, q, -half), at(outer, p, -half), at(outer, p, half), at(outer, q, half), paint, 0.25);
-      if (open) mesh.quad(at(inner, p, -half), at(inner, q, -half), at(inner, q, half), at(inner, p, half), paint, 0.25);
+  /** Part of a flat ring around the z axis, `width` radians wide. */
+  addArc(inner, outer, middle, width, depth, paint) {
+    const PIECES = 4;
+    const at = (r, angle, side) => [r * Math.sin(angle), r * Math.cos(angle), (side * depth) / 2];
+    for (let i = 0; i < PIECES; i++) {
+      const [p, q] = [i, i + 1].map((k) => middle + (k / PIECES - 0.5) * width);
+      this.mesh.quad(at(outer, q, 1), at(outer, p, 1), at(inner, p, 1), at(inner, q, 1), paint, 0.25);
+      this.mesh.quad(at(outer, p, -1), at(outer, q, -1), at(inner, q, -1), at(inner, p, -1), paint, 0.25);
+      this.mesh.quad(at(outer, q, -1), at(outer, p, -1), at(outer, p, 1), at(outer, q, 1), paint, 0.25);
+      this.mesh.quad(at(inner, p, -1), at(inner, q, -1), at(inner, q, 1), at(inner, p, 1), paint, 0.25);
     }
-    if (!open) return;
-    mesh.quad(at(inner, from, half), at(outer, from, half), at(outer, from, -half), at(inner, from, -half), paint, 0.25);
-    mesh.quad(at(outer, to, half), at(inner, to, half), at(inner, to, -half), at(outer, to, -half), paint, 0.25);
   }
 
   /** Walking in a circle is just turning about its centre, plus swinging limbs. */

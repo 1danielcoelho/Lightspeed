@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Movers } from '../src/movers.js';
 import { SHAPES } from '../src/shapes-data.js';
-import { coefficients, contracted, shapeId } from '../src/shapes.js';
+import { coefficients, contracted } from '../src/shapes.js';
 import { WHEELS } from '../src/village.js';
 import { polynomials, relax } from '../tools/solve-shape.mjs';
 import { contractedPositions } from './reference/tracer.js';
@@ -17,22 +17,25 @@ test('nothing contracts when light is fast', () => {
   contractedPositions(movers, 299792458).forEach((v, i) => near(v, movers.mesh.positions[i], 1e-6, `coordinate ${i}`));
 });
 
-test('the solid disc balances its own forces', () => {
-  // A ring of rest radius r ends up at R(r). It is stretched by R' outwards and by gamma R / r
-  // around. Least strain means (r (R' - 1))' = gamma^3 (gamma R / r - 1), and nothing pulls on
-  // the rim, so R' = 1 there. Shoot from the centre until that is so.
+/**
+ * Radius of the rim from the balance of forces. A ring of rest radius r ends up at R(r), stretched
+ * by R' outwards and by gamma R / r around. Least strain means
+ *   (r (R' - 1))' = gamma^3 (gamma R / r - 1)
+ * and nothing pulls on the rim, so R' = 1 there. Shoot from the inside until that is so: from the
+ * centre for a solid disc, or from where the spokes push with a force of `push` per shortening.
+ */
+function balancedRadius(w, inner, push) {
   const STEPS = 2000;
-  const { radius } = WHEELS;
-  const shoot = (w, start) => {
-    let [R, pull] = [0, 0]; // pull is r (R' - 1)
-    const step = radius / STEPS;
+  const step = (WHEELS.radius - inner) / STEPS;
+  const shoot = (start) => {
+    let [R, pull] = inner ? [start * inner, push * (start - 1)] : [0, 0]; // pull is r (R' - 1)
     const slope = (r, R, pull) => {
       if (r === 0) return [start, start - 1];
       const gamma = gammaAt(w * R);
       return [1 + pull / r, gamma ** 3 * ((gamma * R) / r - 1)];
     };
     for (let i = 0; i < STEPS; i++) {
-      const r = i * step;
+      const r = inner + i * step;
       const k1 = slope(r, R, pull);
       const k2 = slope(r + step / 2, R + (step / 2) * k1[0], pull + (step / 2) * k1[1]);
       const k3 = slope(r + step / 2, R + (step / 2) * k2[0], pull + (step / 2) * k2[1]);
@@ -42,17 +45,45 @@ test('the solid disc balances its own forces', () => {
     }
     return { R, pull };
   };
+  let [low, high] = [0.5, 1];
+  for (let i = 0; i < 40; i++) {
+    const middle = (low + high) / 2;
+    if (shoot(middle).pull < 0) low = middle;
+    else high = middle;
+  }
+  return shoot(low).R;
+}
+
+test('both wheels balance their forces, and the one on spokes shrinks more', () => {
+  const { radius, rim, depth, spokes, spoke } = WHEELS;
+  // Energy of the rim per depth and radian against that of the spokes, over their length
+  const push = (spokes * spoke ** 2) / (2 * Math.PI * depth);
   for (const beta of [0.1, 0.4, 0.7, 0.9]) { // of the rim, had it kept its size
     const w = beta / radius;
-    let [low, high] = [0.5, 1];
-    for (let i = 0; i < 40; i++) {
-      const middle = (low + high) / 2;
-      if (shoot(w, middle).pull < 0) low = middle;
-      else high = middle;
+    const [disc, wheel] = ['disc', 'rim'].map((name) => contracted(name, [radius, 0, 0], coefficients(name, w))[0]);
+    near(disc, balancedRadius(w, 0, 0), 1e-4, `disc at ${beta}c`);
+    near(wheel, balancedRadius(w, radius - rim, push), 1e-4, `wheel at ${beta}c`);
+    const free = radius / Math.sqrt(1 + beta * beta); // a thin ring that nothing holds
+    assert.ok(free < wheel && wheel < disc && disc < radius);
+  }
+});
+
+test('at low speeds the disc shrinks by an eighth of (v/c)², as Eddington found', () => {
+  const beta = 0.05;
+  const shrunk = 1 - contracted('disc', [WHEELS.radius, 0, 0], coefficients('disc', beta / WHEELS.radius))[0] / WHEELS.radius;
+  near(shrunk / beta ** 2, 1 / 8, 0.001, 'share');
+});
+
+test('spokes end at the rim, and get narrower by gamma', () => {
+  const inner = WHEELS.radius - WHEELS.rim;
+  for (const q of [0.2, 0.6, 1]) {
+    const w = Math.sqrt(SHAPES.rim.most * q);
+    const [spoke, rim] = ['spoke', 'rim'].map((name) => coefficients(name, w));
+    near(contracted('spoke', [inner, 0, 0], spoke)[0], contracted('rim', [inner, 0, 0], rim)[0], 1e-4, 'end');
+    for (const r of [0.1, 0.5, inner]) {
+      const [a, b] = contracted('spoke', [r, 0.02, 0], spoke);
+      near(b / 0.02, 1 / gammaAt(w * a), 0.001, 'width');
     }
-    const [rim] = contracted('disc', [radius, 0, 0], coefficients('disc', w));
-    near(rim, shoot(w, low).R, 1e-4, `radius at ${beta}c`);
-    assert.ok(rim < radius && rim > radius / gammaAt(beta), 'shrinks, but less than a free rim would');
   }
 });
 
@@ -67,26 +98,6 @@ test('a pole gets thinner by gamma, like anything small that moves past', () => 
       near(height, h, 0.003, 'height');
     }
   }
-});
-
-test('gaps open between the bricks, while the disc has none and shrinks', () => {
-  const movers = new Movers();
-  movers.update(0, 1);
-  const positions = contractedPositions(movers, 1);
-  const outline = (motion, name) => {
-    const points = [];
-    movers.mesh.shapes.forEach((shape, i) => {
-      if (movers.mesh.motions[i] === motion && shape === shapeId(name)) points.push(positions.slice(3 * i, 3 * i + 2));
-    });
-    const reach = points.reduce((most, p) => Math.max(most, Math.hypot(...p)), 0);
-    const angles = points.filter((p) => Math.hypot(...p) > 0.9 * reach).map(([x, y]) => Math.atan2(y, x)).sort((a, b) => a - b);
-    return { reach, gap: Math.max(...angles.slice(1).map((v, i) => v - angles[i])) };
-  };
-  const bricks = outline(movers.solids.wheel, 'brick');
-  const disc = outline(movers.solids.disc, 'disc');
-  assert.ok(bricks.reach >= WHEELS.radius && disc.reach < 0.9 * WHEELS.radius);
-  assert.ok(bricks.gap > 0.4 * ((2 * Math.PI) / WHEELS.spokes));
-  assert.ok(disc.gap < 0.3 * ((2 * Math.PI) / WHEELS.spokes));
 });
 
 test('the solver finds the bottom: a small box far out contracts by gamma without strain', () => {

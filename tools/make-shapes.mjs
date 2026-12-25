@@ -29,9 +29,13 @@ const sum = (basis, coefs, x) => {
 
 // --- Solids. Each returns the coefficients at a list of increasing speeds -------------------
 
-/** A solid of revolution held at its height: only the radii change. */
-function round(samples, degreeR, degreeH, scale, speeds) {
-  const basis = roundPolynomials(degreeR, degreeH, scale);
+/**
+ * A solid of revolution held at its height: only the radii change. It may sit on `spokes`, given
+ * by their volume and length. Those are thin and free to get narrower, so all that strains them
+ * is being pressed or pulled along their length, evenly.
+ */
+function round(samples, degreeR, degreeH, scale, speeds, spokes = null) {
+  let basis = roundPolynomials(degreeR, degreeH, scale);
   let coefs = basis.map(() => 0);
   coefs[0] = 1;
   if (degreeH === 0) {
@@ -40,6 +44,16 @@ function round(samples, degreeR, degreeH, scale, speeds) {
   } else coefs[3] = scale;
   const rest = coefs;
   const fixed = basis.map((_, i) => i % 2 === 1 || i === 2 * (degreeR + 1) * (degreeH + 1));
+  if (spokes) {
+    const end = [spokes.length, 0, 0];
+    samples = [...samples, { x: 'spoke', volume: spokes.volume }];
+    basis = basis.map((f, i) => (x) => {
+      if (x !== 'spoke') return f(x);
+      const along = f(end).y[0] / spokes.length;
+      const across = i === basis.length - 1 ? 1 : 0;
+      return { y: [0, 0, 0], F: Float64Array.from([along, 0, 0, 0, across, 0, 0, 0, across]) };
+    });
+  }
   return speeds.map((w) => {
     const solved = relax(samples, basis, coefs, w, rest, fixed);
     coefs = solved.coefs;
@@ -132,6 +146,29 @@ function poleLine(frames) {
   });
 }
 
+/** A spoke of the wheel gets shorter evenly, and narrower by gamma. */
+function spoke(speeds, rims) {
+  const { radius: scale, rim } = WHEELS;
+  const end = (scale - rim) / scale;
+  const exponents = powers(5);
+  const index = (...wanted) => exponents.findIndex((p) => p.every((v, k) => v === wanted[k]));
+  return speeds.map((w, n) => {
+    const shorter = rims[n].terms.reduce((sum, [v], i) => sum + v * end ** (2 * i), 0);
+    const terms = exponents.map(() => [0, 0, 0]);
+    terms[index(1, 0, 0)][0] = shorter * scale;
+    terms[index(0, 0, 1)][2] = scale;
+    // 1/gamma as a polynomial in t = (place along the spoke)², through three points
+    const narrower = (t) => Math.sqrt(1 - (w * shorter * scale) ** 2 * t);
+    const [p, q] = [0.45 * end ** 2, 0.95 * end ** 2];
+    const [first, second] = [(narrower(p) - 1) / p, (narrower(q) - 1) / q];
+    const bend = (second - first) / (q - p);
+    terms[index(0, 1, 0)][1] = scale;
+    terms[index(2, 1, 0)][1] = scale * (first - bend * p);
+    terms[index(4, 1, 0)][1] = scale * bend;
+    return { terms, strain: 1 - shorter, steps: 0 };
+  });
+}
+
 const r = CAROUSEL.poles;
 const SOLIDS = {
   frame: { motion: 'carousel', kind: 'round', ...FRAME, solve: frame },
@@ -156,19 +193,16 @@ const SOLIDS = {
     motion: 'disc', kind: 'round', degreeR: 6, degreeH: 0, scale: WHEELS.radius,
     solve: (speeds) => round(gauss(12, 0, WHEELS.radius).map(([x, v]) => ({ x: [x, 0, 0], volume: v * x })), 6, 0, WHEELS.radius, speeds),
   },
-  brick: {
-    motion: 'wheel', kind: 'solid', degree: 5, scale: 0.4, radius: WHEELS.radius - WHEELS.rim / 2,
+  rim: {
+    motion: 'wheel', kind: 'round', degreeR: 3, degreeH: 0, scale: WHEELS.radius,
     solve: (speeds) => {
-      const { radius, rim, depth, spokes } = WHEELS;
-      const samples = [];
-      for (const [x, dx] of gauss(6, radius - rim, radius)) {
-        for (const [angle, da] of gauss(5, 0, Math.PI / spokes)) {
-          for (const [h, dh] of gauss(3, 0, depth / 2)) samples.push({ x: [x * Math.cos(angle), x * Math.sin(angle), h], volume: x * dx * da * dh });
-        }
-      }
-      return attached(samples, 5, radius - rim / 2, 0.4, speeds, { mirrored: [1, 2] });
+      const { radius, rim, depth, spokes, spoke } = WHEELS;
+      const samples = gauss(6, radius - rim, radius).map(([x, v]) => ({ x: [x, 0, 0], volume: TAU * depth * x * v }));
+      const length = radius - rim;
+      return round(samples, 3, 0, radius, speeds, { length, volume: spokes * length * spoke ** 2 });
     },
   },
+  spoke: { motion: 'wheel', kind: 'solid', degree: 5, scale: WHEELS.radius, radius: 0, needs: 'rim', solve: spoke },
 };
 
 // --- Main ------------------------------------------------------------------------------------
