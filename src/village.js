@@ -98,14 +98,12 @@ function addCarouselBase(mesh, { x, z, radius }) {
   mesh.collider([x - short, 0, z - long], [x + short, 3, z + long]);
 }
 
-/** A post behind each wheel, with a ring that shows how large the wheel is at rest. */
+/** A post and an axle for each wheel. */
 function addWheelStand(mesh, { spoked, solid, y, z, radius, depth }) {
   const back = z - depth / 2 - 0.06;
   for (const x of [spoked, solid]) {
     mesh.box([x - 0.09, 0, back - 0.18], [x + 0.09, y + 0.09, back - 0.04], M.slate);
     mesh.box([x - 0.05, y - 0.05, back - 0.04], [x + 0.05, y + 0.05, z + depth / 2 + 0.06], M.blackPaint, M.blackPaint, false);
-    const at = (k, r) => [x + r * Math.cos((k / 48) * 2 * Math.PI), y + r * Math.sin((k / 48) * 2 * Math.PI), back];
-    for (let k = 0; k < 48; k++) mesh.quad(at(k, radius), at(k, radius + 0.05), at(k + 1, radius + 0.05), at(k + 1, radius), M.blackPaint);
     mesh.collider([x - radius, 0, back - 0.18], [x + radius, y + radius, z + depth / 2]);
   }
 }

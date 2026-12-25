@@ -121,8 +121,6 @@ A turning disc is Ehrenfest's paradox: its rim moves along itself and should get
 - **The one on spokes** shrinks to 78 % at c = 1 m/s. Nothing but thin spokes stop its rim, and with no resistance at all it would be 73 %.
 - **The solid disc** shrinks to 84 %. All of its inside has to be squeezed as well.
 
-The black rings behind them show their size at rest.
-
 All solids here are infinitely rigid: every small piece tries to keep its normal lengths in the frame it is momentarily at rest in, and where they can't all have that, the solid takes the shape with the least strain (the squared distance from being unstrained, added up over its volume). At low speeds this makes the disc shrink by (v/c)²/8, which is what Eddington found in 1922.
 
 **This is an idealisation that relativity itself rules out.** In such a material a push would travel faster than light. In the stiffest one possible, where sound travels at c, the centrifugal force can't be ignored, and according to Hill (1946) it just cancels the shrinking. Any real disc would expand and break long before. So the shapes show the effect of length contraction alone, and nobody could ever see them.
