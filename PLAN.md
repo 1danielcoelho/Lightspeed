@@ -181,7 +181,7 @@ Phones get edges of at most 0.5 m on buildings and 0.25 m on towers and villager
 
 The slider is roughly logarithmic, from 1 m/s (walking 0.95c, sprinting 0.995c) up to the real value. It never reaches 0: nothing could move and no light would ever arrive.
 
-**HUD:** current speed in m/s and as a fraction of c, gamma, the light speed slider, and one line of instructions. Everything else is in the collapsible options. The trams show their own speed on their sides.
+**HUD:** current speed in m/s and as a fraction of c, gamma, the light speed slider, and one line of instructions. Everything else is in the collapsible options. Next to those, "What is this?" links to the blog post. The trams show their own speed on their sides.
 
 On phones the panel fills the width, and touching the village closes the options, since they cover the controls.
 
