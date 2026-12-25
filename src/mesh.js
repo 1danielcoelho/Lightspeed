@@ -16,12 +16,14 @@ export class MeshBuilder {
     this.colliders = [];
     this.motions = []; // per vertex: index into the list of motions
     this.swings = []; // per vertex: [amplitude, pivot height] of swinging limbs
-    this.spars = []; // per vertex: direction of the windmill spar it hangs on, or [0, 0]
+    this.shapes = []; // per vertex: how it contracts when turning, see shapes.js. 0 for not at all
+    this.spars = []; // per vertex: direction of whatever holds it, outwards from the axis
 
     // Applied to everything added from now on
     this.motion = 0;
     this.detail = 1; // splits every cell into detail x detail
     this.swing = [0, 0];
+    this.shape = 0;
     this.spar = [0, 0];
     this.transform = (point) => point;
     this.normalAt = null; // position => normal, for smooth shapes
@@ -59,6 +61,7 @@ export class MeshBuilder {
             this.materials.push(id);
             this.motions.push(this.motion);
             this.swings.push(...this.swing);
+            this.shapes.push(this.shape);
             this.spars.push(...this.spar);
             if (i === 0 || j === 0) continue;
             const k = first + j * side + i; // top right corner of a finished square

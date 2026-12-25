@@ -114,11 +114,31 @@ All motion is an explicit function of time, so the shader can evaluate any past 
 
 The windmill's sails are made of thin slats, each fixed to the spar at one point and otherwise free to get shorter. That has an exact solution: each small piece of a slat has its normal length in the frame it is momentarily at rest in. Added up, this gives an elliptic integral, and the shader uses its inverse. At c = 1 m/s the 1.2 m slats at the tips shrink to 0.34 m. The spars keep their length, because they move at right angles to it.
 
+### Turning solids
+
+A turning disc is Ehrenfest's paradox: its rim moves along itself and should get shorter, but the radius shouldn't. Two wheels in the village show both ways out:
+
+- **The spoked wheel** has a rim of 16 separate bricks. Each one gets shorter, and gaps open between them. The rim's radius stays the same.
+- **The solid disc** can't open gaps. Its rim pulls everything inside it inwards, so the whole disc shrinks, to 84 % at c = 1 m/s. The black ring behind it shows its size at rest.
+
+So what a solid does depends on what holds it together. Here all of them are infinitely rigid: every small piece tries to keep its normal lengths in the frame it is momentarily at rest in, and where they can't all have that, the solid takes the shape with the least strain (the squared distance from being unstrained, added up over its volume). Forces like the centrifugal one are nothing compared to such a material's own. Any real one would be dust long before.
+
+`tools/solve-shape.mjs` finds that shape with Newton's method, as a polynomial in the position within the solid. `tools/make-shapes.mjs` does so for each solid at nine speeds and writes `src/shapes-data.js`. The page interpolates between them for the current speed of light, and the shader evaluates the polynomial for each vertex. Nothing is tuned: the only input is the solid's geometry.
+
+What has to be said besides "rigid" is what holds a solid in place. Left completely free, a disc would avoid most of its strain by buckling into a saddle, and the cube by leaning to one side. So:
+
+- discs stay flat, as if between guides
+- the cube and the discs keep their symmetry, and the cube turns about its diagonal
+- the carousel's pillar and poles hold its platform and roof at their heights
+- horses, their clock and the bricks are fixed to their pole or spoke, but can otherwise change shape freely
+
+At c = 1 m/s the carousel's platform shrinks from 3 m to 2.59 m, with its rim at 0.76c. The cube turns more slowly and mostly bends: its corners move in by 4 %.
+
 ### Approximations we accept
 
 - Lighting is a fixed sun. Static shadows are baked into a depth map once at startup and looked up by a surface's position in the village, so distortion can't detach them.
 - Moving things cast a shadow on the ground only, as if sunlight arrived instantly. They don't shade each other or the houses.
-- The carousel, the cube and the villagers aren't contracted by their own turning. A spinning solid can't contract freely in all places at once, so the right shape would depend on how it's built and stretched. The windmill's sails are different, see below.
+- The villagers aren't contracted by their own walking, which would be 6 % at most.
 - Moving things are lit as if they were at rest.
 - Sky light counts double, to stand in for light bouncing between surfaces.
 - A bounce reverses the ball's speed instantly. A real one would squash for a moment.
@@ -133,6 +153,7 @@ A village square about 60 m across, with each piece there to show something:
 - **Eight clock towers:** delay, dilation and simultaneity.
 - **Two trams running straight through, between two tunnels:** contraction and Terrell rotation while you stand still.
 - **A windmill and a carousel:** bent spokes from light delay.
+- **A wheel with a rim of bricks next to a solid disc:** what contraction does to things that turn.
 - **A cube turning on its corner and a bouncing striped ball** in the square: simple shapes that are easy to compare with textbook pictures. A sphere should always have a round outline. When the ball bounces, you see its nearest part turn around first, so for a moment it seems to turn inside out.
 - **A few blocky villagers** walking loops, plus trees and lamp posts.
 - **Hills with pines** beyond the player's reach, for a horizon.
@@ -175,13 +196,15 @@ Real sound is far slower than light, but with light at 5 m/s that can't be kept 
 The demo moves vertices. The reference works the opposite way round, so the two can't share the same mistake:
 
 1. **Reference ray tracer** (Node, offline, slow). For each pixel, take the view ray in the camera's frame, transform it into the village frame, and follow it back in time until it hits something. Moving objects are tested in their own rest frame, where they are ordinary boxes and spheres. No vertices, no subdivision, no emission-time solver. This is the definition of what a camera records.
-2. **Image comparison.** A script renders the same viewpoint in the real page and in the ray tracer, then reports the difference per pixel. Several poses and speeds, standing and running, with the tram passing. What should remain is thin differences along edges, shrinking as the mesh gets finer.
+2. **Image comparison.** A script renders the same viewpoint in the real page and in the ray tracer, then reports the difference per pixel. Several poses and speeds, standing and running, with the tram passing. Turning solids get their contracted shape from the same table in both, so that table has its own checks below. What should remain is thin differences along edges, shrinking as the mesh gets finer.
 3. **Known results from the literature,** in case both renderers share a wrong assumption:
    - a sphere always has a circular outline, at any speed
    - angles follow the aberration formula, and `D` the Doppler formula
    - a 300 K black body seen at `D` stays a black body at `D` x 300 K
    - a cube passing at right angles looks rotated by `asin(v/c)`
    - village time runs ahead of the player's by exactly gamma
+   - the solid disc satisfies its force balance, solved separately by a different method
+   - a thin pole on the carousel gets narrower by gamma
    - at `D` = 1 the image matches the ordinary renderer
 4. **Side by side** with published relativistic renders and MIT's OpenRelativity, by eye only.
 
@@ -223,11 +246,13 @@ src/
   ui.js            HUD and options
   spectrum.js      what every material looks like at every Doppler shift
   spectra-data.js  measured spectra, generated
+  shapes.js        how turning solids contract
+  shapes-data.js   the shapes they take, generated
   input.js         keys, mouse and touch
   ambience.js      what can be heard, when, and from where
   audio.js         makes the sounds
   resolution.js    fewer pixels when the frame rate is poor
-tools/             makes spectra-data.js from the downloaded measurements
+tools/             make spectra-data.js and shapes-data.js
 test/              Node tests
   reference/       reference ray tracer and image comparison
 ```

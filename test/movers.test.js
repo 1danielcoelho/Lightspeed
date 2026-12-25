@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BOUNCE, Movers, SLIDE_X, TURN_Y, clockSpeed } from '../src/movers.js';
 import { CLOCK, MATERIAL_ID, buildHills, buildVillage } from '../src/village.js';
+import { contractedPositions } from './reference/tracer.js';
 
 // Same as place() in the vertex shader
 function place([x, y, z], [amplitude, pivotHeight], motion, phase, c) {
@@ -22,18 +23,22 @@ function place([x, y, z], [amplitude, pivotHeight], motion, phase, c) {
 test('no part of any mover reaches light speed, limbs included', () => {
   for (const c of [1, 5, 1e6]) {
     const movers = new Movers();
-    const { positions, motions, swings } = movers.mesh;
+    const { motions, swings } = movers.mesh;
+    movers.update(0, c);
+    const shapes = { resting: movers.mesh.positions, contracted: contractedPositions(movers, c) };
     const dt = 1e-5;
     for (let sample = 0; sample < 12; sample++) {
       const before = movers.motions.map((m) => m.phase);
       movers.update(dt, c);
       motions.forEach((index, i) => {
         const motion = movers.motions[index];
-        const point = positions.slice(3 * i, 3 * i + 3);
         const swing = swings.slice(2 * i, 2 * i + 2);
-        const [p, q] = [before[index], motion.phase].map((phase) => place(point, swing, motion, phase, c));
-        const speed = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / dt;
-        assert.ok(speed < c, `motion ${index} moves at ${speed} with c = ${c}`);
+        for (const [name, positions] of Object.entries(shapes)) {
+          const point = positions.slice(3 * i, 3 * i + 3);
+          const [p, q] = [before[index], motion.phase].map((phase) => place(point, swing, motion, phase, c));
+          const speed = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / dt;
+          assert.ok(speed < c, `motion ${index} moves at ${speed} with c = ${c} when ${name}`);
+        }
       });
       for (const motion of movers.motions) motion.phase += 0.037; // look at another pose
     }
@@ -58,8 +63,8 @@ test('clocks keep time until their own motor fails, and no hand reaches light sp
 
 test('a clock at rest and a moving one differ by time dilation alone while both keep time', () => {
   const movers = new Movers();
-  const carousel = movers.motions.find((m) => m.kind === TURN_Y && m.clockArm);
   for (let i = 0; i < 1000; i++) movers.update(0.01, 12);
+  const carousel = movers.motions[movers.solids.carousel];
   const beta = (carousel.rate * carousel.clockArm) / 12;
   assert.ok(Math.abs(movers.turns.tower - 10) < 1e-9);
   assert.ok(Math.abs(carousel.turns / movers.turns.tower - Math.sqrt(1 - beta * beta)) < 1e-9);

@@ -7,6 +7,8 @@
 // travel, and the camera is at time 0.
 
 import { BOUNCE, SLIDE_X, TURN_Y, TRAM_RANGE } from '../../src/movers.js';
+import { SHAPES } from '../../src/shapes-data.js';
+import { SLAT, coefficients, contracted, shapeId } from '../../src/shapes.js';
 import { FLAT_RADIUS, TRAM } from '../../src/village.js';
 
 const add = (a, b, s = 1) => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
@@ -39,10 +41,10 @@ export function viewPath(d, matrix, delay = true) {
   return { a: x.map((v) => v / length), b: t / length };
 }
 
-/** Triangles in a bounding volume hierarchy. */
+/** Triangles in a bounding volume hierarchy. `rest` are the positions before any contraction. */
 export class Triangles {
-  constructor(positions, indices, materials) {
-    Object.assign(this, { positions, indices, materials });
+  constructor(positions, indices, materials, rest = positions) {
+    Object.assign(this, { positions, indices, materials, rest });
     const count = indices.length / 3;
     const corner = (tri, k) => positions.slice(3 * indices[3 * tri + k], 3 * indices[3 * tri + k] + 3);
     const boxes = [];
@@ -70,7 +72,10 @@ export class Triangles {
     this.radius = Math.hypot(b[1] - b[0], b[3] - b[2], b[5] - b[4]) / 2;
   }
 
-  /** First hit of o + d * s for s in [min, max], as {s, material, position} or null. */
+  /**
+   * First hit of o + d * s for s in [min, max], as {s, material, position, place} or null.
+   * `place` is the point itself, `position` is where it would be without contraction.
+   */
   hit(o, d, min, max) {
     let best = max;
     let found = -1;
@@ -96,7 +101,20 @@ export class Triangles {
       }
     }
     if (found < 0) return null;
-    return { s: best, material: this.materials[this.indices[3 * found]], position: add(o, d, best) };
+    const place = add(o, d, best);
+    const position = this.rest === this.positions ? place : this.atRest(found, place);
+    return { s: best, material: this.materials[this.indices[3 * found]], position, place };
+  }
+
+  atRest(tri, place) {
+    const t = this.data.subarray(9 * tri, 9 * tri + 9);
+    const [u, v] = [t.subarray(3, 6), t.subarray(6, 9)];
+    const p = add(place, t, -1);
+    const [uu, uv, vv, pu, pv] = [dot(u, u), dot(u, v), dot(v, v), dot(p, u), dot(p, v)];
+    const det = uu * vv - uv * uv;
+    const [i, j] = [(pu * vv - pv * uv) / det, (pv * uu - pu * uv) / det];
+    const [a, b, c] = [0, 1, 2].map((k) => this.rest.slice(3 * this.indices[3 * tri + k], 3 * this.indices[3 * tri + k] + 3));
+    return add(add(a, add(b, a, -1), i), add(c, a, -1), j);
   }
 
   hitTriangle(i, o, d) {
@@ -124,19 +142,44 @@ export function toBodies(movers, c) {
     const v = mesh.indices[i];
     if (motions[mesh.motions[v]].lap) continue; // copies for the page's benefit
     const swing = mesh.swings.slice(2 * v, 2 * v + 2);
-    const spar = mesh.spars.slice(2 * v, 2 * v + 2);
-    const key = `${mesh.motions[v]} ${swing} ${spar}`;
-    if (!groups.has(key)) groups.set(key, { index: mesh.motions[v], swing, spar, indices: [] });
+    const key = `${mesh.motions[v]} ${swing}`;
+    if (!groups.has(key)) groups.set(key, { index: mesh.motions[v], swing, indices: [] });
     groups.get(key).indices.push(...mesh.indices.slice(i, i + 3));
   }
-  return [...groups.values()].map(({ index, swing, spar, indices }) => ({
+  const positions = contractedPositions(movers, c);
+  return [...groups.values()].map(({ index, swing, indices }) => ({
     index,
     swing,
-    spar: Math.hypot(...spar) ? spar : null,
     motion: motions[index],
     rate: motions[index].rate / c,
-    triangles: new Triangles(mesh.positions, indices, mesh.materials),
+    triangles: new Triangles(positions, indices, mesh.materials, mesh.positions),
   }));
+}
+
+/** Vertices of all turning solids, moved to where they are while turning. */
+export function contractedPositions({ mesh, motions }, c) {
+  const names = Object.keys(SHAPES);
+  const positions = [...mesh.positions];
+  const known = {}; // coefficients of each shape
+  mesh.shapes.forEach((shape, i) => {
+    if (!shape) return;
+    const { kind, rate } = motions[mesh.motions[i]];
+    const upright = kind === TURN_Y;
+    const [x, y, z] = positions.slice(3 * i, 3 * i + 3);
+    const [plane, height] = upright ? [[x, z], y] : [[x, y], z];
+    const spar = mesh.spars.slice(2 * i, 2 * i + 2);
+    let [out, across] = onSpar(plane, spar);
+    let h = height;
+    if (shape === SLAT) across = slatEnd(across, out, rate / c);
+    else {
+      const name = names.find((n) => shapeId(n) === shape);
+      known[name] ??= coefficients(name, rate / c);
+      [out, across, h] = contracted(name, [out, across, h], known[name]);
+    }
+    const [p, q] = offSpar(out, across, spar);
+    positions.splice(3 * i, 3, ...(upright ? [p, h, q] : [p, q, h]));
+  });
+  return positions;
 }
 
 /** First thing on the path from `eye`: {s, material, motion, position}, position in body space. */
@@ -199,6 +242,17 @@ export function slatLength(s, h, rate) {
   return (sum * s) / (3 * STEPS);
 }
 
+/** The inverse: how far from the spar a slat reaches that is `length` long at rest. */
+function slatEnd(length, h, rate) {
+  let [low, high] = [Math.min(0, length), Math.max(0, length)];
+  for (let i = 0; i < 50; i++) {
+    const s = (low + high) / 2;
+    if (slatLength(s, h, rate) < length) low = s;
+    else high = s;
+  }
+  return low;
+}
+
 /** Splits a point of a sail into its place along the spar and across it. */
 function onSpar([x, y], [sx, sy]) {
   return [x * sx + y * sy, x * sy - y * sx];
@@ -209,8 +263,8 @@ function offSpar(h, s, [sx, sy]) {
 }
 
 /** Seen from an accelerating body the path is curved, so follow it in short straight pieces. */
-function traceTurning(eye, { a, b }, { motion, rate, swing, spar, triangles }, max) {
-  const STEP = spar ? 0.01 : 0.04; // a sail's own lengths can be several times longer
+function traceTurning(eye, { a, b }, { motion, rate, swing, triangles }, max) {
+  const STEP = 0.04;
   // How fast path and body can approach, relative to light. The ball is measured unsquashed,
   // which makes distances look up to twice as long.
   const closing = motion.kind === BOUNCE ? 4.4 : 2.2;
@@ -231,11 +285,6 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, spar, triangles }, m
     }
     return [x, y, z];
   };
-  const uncontract = (p) => {
-    if (!spar) return p;
-    const [h, across] = onSpar(p, spar);
-    return [...offSpar(h, slatLength(across, h, rate), spar), p[2]];
-  };
   // The whole body stays within `reach` of its pivot, so only that part of the path matters
   const reach = Math.hypot(...triangles.centre) + triangles.radius + motion.height + 1;
   const middle = -dot(start, a);
@@ -251,7 +300,7 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, spar, triangles }, m
       s += Math.max(gap / closing, 1e-3);
       continue;
     }
-    const [from, to] = [p, toBody(s + STEP)].map(uncontract);
+    const [from, to] = [p, toBody(s + STEP)];
     const hit = triangles.hit(from, add(to, from, -1), 0, 1);
     if (hit) return { ...hit, s: s + hit.s * STEP };
     s += STEP;
@@ -259,18 +308,8 @@ function traceTurning(eye, { a, b }, { motion, rate, swing, spar, triangles }, m
   return null;
 }
 
-/** Where a point of a body is in the village when the phase is `phase`. */
-function placeInVillage([x, y, z], { motion, rate, swing, spar }, phase) {
-  if (spar) {
-    const [h, length] = onSpar([x, y], spar);
-    let [low, high] = [Math.min(0, length), Math.max(0, length)];
-    for (let i = 0; i < 50; i++) {
-      const s = (low + high) / 2;
-      if (slatLength(s, h, rate) < length) low = s;
-      else high = s;
-    }
-    [x, y] = offSpar(h, low, spar);
-  }
+/** Where a contracted point of a body is in the village when the phase is `phase`. */
+function placeInVillage([x, y, z], { motion, rate, swing }, phase) {
   if (swing[0]) {
     const angle = swing[0] * Math.sin(phase * motion.strides);
     const dy = y - swing[1];
@@ -297,7 +336,7 @@ export function dopplerFactor(d, matrix, hit) {
     const { body } = hit;
     const phase = body.motion.phase - body.rate * hit.s;
     const h = 1e-4;
-    const [p, q] = [h, -h].map((dt) => placeInVillage(hit.position, body, phase + body.rate * dt));
+    const [p, q] = [h, -h].map((dt) => placeInVillage(hit.place, body, phase + body.rate * dt));
     velocity = add(p, q, -1).map((v) => v / (2 * h));
   }
   const gamma = 1 / Math.sqrt(1 - dot(velocity, velocity));

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { formatFraction, formatSpeed } from './format.js';
 import { BOUNCE, TRAM_RANGE, clockSpeed } from './movers.js';
+import { TEXTURE_HEIGHT, TEXTURE_WIDTH, packShapes } from './shapes.js';
 import { CLOCK } from './village.js';
 import {
   SUN_DIRECTION, backgroundFragment, backgroundVertex, bakeFragment, bakeVertex, worldFragment,
@@ -11,6 +12,7 @@ import {
 import { buildLookup } from './spectrum.js';
 import { Resolution } from './resolution.js';
 
+const MOTION_OF = { cube: 'cube', disc: 'disc', brick: 'wheel' }; // all others are on the carousel
 const SHADOW_MAP_RADIUS = 64; // m, covers the village and the tram sheds
 
 export class View {
@@ -41,6 +43,9 @@ export class View {
       uPhase: { value: motions.map(() => new THREE.Vector4()) },
       uMotionClock: { value: motions.map(() => new THREE.Vector4()) },
       uSign: { value: createSign() },
+      uShapes: {
+        value: new THREE.DataTexture(null, TEXTURE_WIDTH, TEXTURE_HEIGHT, THREE.RGBAFormat, THREE.FloatType),
+      },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
     };
@@ -189,9 +194,19 @@ export class View {
       const skew = effects.dilation ? ((m.rate * m.clockArm) / c) * turnsPerMetre : 0;
       uniforms.uMotionClock.value[i].set(m.turns % 12, m.clockRate * turnsPerMetre, skew, edge(CLOCK.moving));
     });
+    if (contraction && c !== this.shapesFor) this.updateShapes(c);
     const tram = Math.abs(this.movers.motions[0].rate);
     this.writeSign(`${formatSpeed(tram)}  ${formatFraction(tram / c)}`);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Turning solids have one shape for each speed of light. */
+  updateShapes(c) {
+    const { motions, solids } = this.movers;
+    const texture = this.uniforms.uShapes.value;
+    texture.image.data = packShapes((name) => motions[solids[MOTION_OF[name] ?? 'carousel']].rate / c, texture.image.data ?? undefined);
+    texture.needsUpdate = true;
+    this.shapesFor = c;
   }
 
   /** The display on the side of the trams. */
@@ -233,6 +248,7 @@ function toGeometry(builder) {
   add('motion', builder.motions, 1);
   add('swing', builder.swings, 2);
   add('spar', builder.spars, 2);
+  add('shape', builder.shapes, 1);
   geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(builder.indices), 1));
   return geometry;
 }

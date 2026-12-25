@@ -1,6 +1,7 @@
 // All GLSL lives here. Colours are linear until display().
 
 import { BOUNCE, SIGN_LENGTH, SIGN_START, SLIDE_X, TURN_Y } from './movers.js';
+import { SLAT } from './shapes.js';
 import { EMITTER_ROW, OCTAVES, PER_OCTAVE } from './spectrum.js';
 import { CLOCK, FLAT_RADIUS, MATERIAL_ID, TRAM } from './village.js';
 
@@ -96,6 +97,8 @@ uniform vec4 uClock[2]; // central tower, other towers
 in float motion;
 in vec2 swing;
 in vec2 spar;
+in float shape;
+uniform highp sampler2D uShapes;
 uniform vec4 uPivot[${motionCount}]; // xyz, kind
 // phase now, limb swings per turn or height of bounce, phase per metre of delay, 1/gamma
 uniform vec4 uPhase[${motionCount}];
@@ -111,8 +114,8 @@ vec3 flatten(vec3 p) {
 
 mat2 rotation(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
 
-// Length contraction of a turning windmill sail. It consists of thin slats, each fixed to the
-// spar at one point and otherwise free to get shorter. The slat at height h has a rest length of
+// Length contraction of a thin slat fixed at one point and otherwise free to get shorter, like
+// those of the windmill's sails. At height h on its spar it has a rest length of
 //   integral of sqrt((1 - w²s²) / (1 - w²(h² + s²))) ds
 // along it, with w the turning rate in units of c. That is an elliptic integral, E(angle, k) / w
 // with s = k / w * sin(angle). Its inverse is a series in w * length, which is at most 0.2: the
@@ -128,9 +131,60 @@ vec2 contractSlat(vec2 p, float w) {
   return h * spar + s * across;
 }
 
+// Same as contracted() in shapes.js, for p = (plane of turning, height along the axis). head
+// has the degree, the degree in h, the scale and the radius.
+vec3 contractRound(int row, vec4 head, vec3 p) {
+  int n = 1;
+  float squeeze = 0.0;
+  float r2 = 1.0;
+  for (int i = 0; i <= int(head.x); i++) {
+    float h = 1.0;
+    for (int k = 0; k <= int(head.y); k++) {
+      squeeze += texelFetch(uShapes, ivec2(n++, row), 0).x * r2 * h;
+      h *= p.z / head.z;
+    }
+    r2 *= dot(p.xy, p.xy) / (head.z * head.z);
+  }
+  return vec3(p.xy * squeeze, p.z);
+}
+
+vec3 contractSolid(int row, vec4 head, vec3 p) {
+  int degree = int(head.x);
+  int n = 1;
+  vec2 across = vec2(spar.y, -spar.x);
+  vec3 x = vec3(dot(p.xy, spar) - head.w, dot(p.xy, across), p.z) / head.z;
+  vec3 powers[8];
+  powers[0] = vec3(1.0);
+  for (int k = 1; k <= degree; k++) powers[k] = powers[k - 1] * x;
+  vec3 y = vec3(0.0);
+  for (int d = 0; d <= degree; d++) {
+    for (int i = d; i >= 0; i--) {
+      for (int j = d - i; j >= 0; j--) {
+        y += texelFetch(uShapes, ivec2(n++, row), 0).xyz * powers[i].x * powers[j].y * powers[d - i - j].z;
+      }
+    }
+  }
+  return vec3(y.x * spar + y.y * across, y.z);
+}
+
+// The vertex in the turning frame, where contraction doesn't depend on time
+vec3 contractTurning(int i) {
+  int row = int(shape + 0.5);
+  bool upright = int(uPivot[i].w + 0.5) == ${TURN_Y};
+  vec3 p = upright ? position.xzy : position;
+  vec4 head = texelFetch(uShapes, ivec2(0, row), 0);
+  if (!uContraction) row = 0;
+  if (row == ${SLAT}) p.xy = contractSlat(p.xy, uPhase[i].z);
+  else if (row > ${SLAT} && head.y >= 0.0) p = contractRound(row, head, p);
+  else if (row > ${SLAT}) p = contractSolid(row, head, p);
+  return upright ? p.xzy : p;
+}
+
+vec3 turning; // set once in main
+
 // Where this vertex was in the village, a given delay ago
 vec3 place(int i, float delay, inout vec3 n) {
-  vec3 p = position;
+  vec3 p = turning;
   float phase = uPhase[i].x - uPhase[i].z * delay;
   int kind = int(uPivot[i].w + 0.5);
 
@@ -149,7 +203,6 @@ vec3 place(int i, float delay, inout vec3 n) {
     if (uContraction) p.y *= sqrt(1.0 - speed * speed);
     p.y += 4.0 * height * t * (1.0 - t);
   } else {
-    if (uContraction && spar != vec2(0.0)) p.xy = contractSlat(p.xy, uPhase[i].z);
     mat2 turn = rotation(phase);
     if (kind == ${TURN_Y}) {
       p.zx = turn * p.zx;
@@ -190,7 +243,7 @@ float findDelay(int i) {
   float rise = int(uPivot[i].w + 0.5) == ${BOUNCE} ? 0.5 * uPhase[i].y : 0.0;
   vec3 centre = flatten(uPivot[i].xyz + vec3(0.0, rise, 0.0)) - cameraPosition;
   float middle = uDelay ? length(centre) : -dot(uBeta, centre);
-  float arm = length(position) + rise + (swing.x != 0.0 ? 0.4 : 0.0);
+  float arm = length(turning) + rise + (swing.x != 0.0 ? 0.4 : 0.0);
 #ifdef SHADOW
   arm *= 1.5;
 #endif
@@ -217,6 +270,7 @@ void main() {
   vec3 n = normal;
 #ifdef MOVING
   int i = int(motion + 0.5);
+  turning = contractTurning(i);
   vDelay = findDelay(i);
   vec3 p = place(i, vDelay, n);
   vMotion = i;

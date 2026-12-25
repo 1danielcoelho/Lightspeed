@@ -54,6 +54,7 @@ export function buildVillage(quality = 1) {
   addCarouselBase(mesh, CAROUSEL);
   mesh.lathe(CUBE.x, CUBE.z, [[0.7, 0], [0.6, 0.35], [0, 0.35]], 20, M.stone);
   mesh.collider([CUBE.x - 0.8, 0, CUBE.z - 0.8], [CUBE.x + 0.8, 2.9, CUBE.z + 0.8]);
+  addWheelStand(mesh, WHEELS);
   addTramShed(mesh, 1);
   addTramShed(mesh, -1);
 
@@ -62,8 +63,22 @@ export function buildVillage(quality = 1) {
 
 // Where the moving parts in movers.js attach
 export const WINDMILL = { x: 6, z: -15, axisY: 9, reach: 5.5 };
-export const CAROUSEL = { x: -7, z: 1, radius: 3 };
+export const CAROUSEL = {
+  x: -7, z: 1, radius: 3,
+  poles: 2.3, // distance from the axis
+  // Boxes from the pole of a horse: corners as [outwards, forwards, up]
+  horse: [
+    [[-0.17, -0.5, 0.95], [0.17, 0.5, 1.35]],
+    [[-0.1, 0.42, 1.25], [0.1, 0.72, 1.85]],
+    [[-0.09, 0.6, 1.65], [0.09, 1.0, 1.87]],
+    ...[[-0.11, -0.4], [0.11, -0.4], [-0.11, 0.4], [0.11, 0.4]].map(([out, forward]) => [
+      [out - 0.05, forward - 0.05, 0.5], [out + 0.05, forward + 0.05, 0.95],
+    ]),
+  ],
+};
 export const CUBE = { x: 8.6, z: 6.2, y: 1.75, side: 1.3 };
+// Two wheels side by side: one on spokes with its rim cut into bricks, and one solid disc
+export const WHEELS = { spoked: 6.6, solid: 9.1, y: 1.6, z: -3.5, radius: 1.15, rim: 0.18, depth: 0.16, spokes: 16 };
 export const BALL = { x: 2.6, z: 5.8, radius: 0.5, height: 2.2 };
 // Dial radii in m: the central tower, the other towers, the trams and carousel. The rest are
 // shares of that radius: length and half width of the red hands, and how far their round tips reach
@@ -81,6 +96,18 @@ function addCarouselBase(mesh, { x, z, radius }) {
   const [long, short] = [radius + 0.2, radius * 0.6];
   mesh.collider([x - long, 0, z - short], [x + long, 3, z + short]);
   mesh.collider([x - short, 0, z - long], [x + short, 3, z + long]);
+}
+
+/** A post behind each wheel, with a ring that shows how large the wheel is at rest. */
+function addWheelStand(mesh, { spoked, solid, y, z, radius, depth }) {
+  const back = z - depth / 2 - 0.06;
+  for (const x of [spoked, solid]) {
+    mesh.box([x - 0.09, 0, back - 0.18], [x + 0.09, y + 0.09, back - 0.04], M.slate);
+    mesh.box([x - 0.05, y - 0.05, back - 0.04], [x + 0.05, y + 0.05, z + depth / 2 + 0.06], M.blackPaint, M.blackPaint, false);
+    const at = (k, r) => [x + r * Math.cos((k / 48) * 2 * Math.PI), y + r * Math.sin((k / 48) * 2 * Math.PI), back];
+    for (let k = 0; k < 48; k++) mesh.quad(at(k, radius), at(k, radius + 0.05), at(k + 1, radius + 0.05), at(k + 1, radius), M.blackPaint);
+    mesh.collider([x - radius, 0, back - 0.18], [x + radius, y + radius, z + depth / 2]);
+  }
 }
 
 /** A short tunnel at each end of the track, where trams disappear behind a black curtain. */

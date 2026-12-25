@@ -2,7 +2,8 @@
 // the vertex shader. That is how the shader can ask where any vertex was when its light left.
 
 import { MeshBuilder } from './mesh.js';
-import { BALL, CAROUSEL, CLOCK, CUBE, MATERIAL_ID as M, TRAM, WINDMILL } from './village.js';
+import { SLAT, coefficients, contracted, shapeId } from './shapes.js';
+import { BALL, CAROUSEL, CLOCK, CUBE, MATERIAL_ID as M, TRAM, WHEELS, WINDMILL } from './village.js';
 
 export const SLIDE_X = 0; // phase is a distance in metres
 export const TURN_Y = 1; // phase is an angle; vertices are relative to the pivot
@@ -40,10 +41,12 @@ export class Movers {
     // limit: top speed as a fraction of c, 1 unless there's a reason
     // reach: how far the object's fastest point moves per unit of phase
     // clockArm: how far its clock, if any, moves per unit of phase
+    // clockAt: where that clock is on the carousel, as [outwards, forwards, up]
     // rate: current phase per second of village time
     // turns: what its clock shows, in turns of the red hand
     // lap: trams only, see addTram
     this.motions = [];
+    this.solids = {}; // index of the motion of each turning solid that shapes.js knows
     this.turns = { central: 0, tower: 0 }; // what the tower clocks show, in turns of the red hand
 
     for (const lap of [0, 1, 2]) {
@@ -69,6 +72,7 @@ export class Movers {
       [3, 22, 1.4, -1, 5.0, M.whitePaint, M.wood],
     ];
     for (const walker of walkers) this.addWalker(...walker);
+    this.addWheels(WHEELS);
     this.measureReach();
   }
 
@@ -86,7 +90,7 @@ export class Movers {
   }
 
   /** Advance every motion by `dt` seconds of village time. */
-  update(dt, c, dilation = true) {
+  update(dt, c, { dilation = true, contraction = true } = {}) {
     for (const size in this.turns) this.turns[size] += clockSpeed(c, CLOCK[size]) * dt;
     const turns = clockSpeed(c, CLOCK.moving) * dt;
     for (const motion of this.motions) {
@@ -94,6 +98,10 @@ export class Movers {
       const fastest = (motion.speed / motion.radius) * motion.reach;
       motion.rate = fastest / Math.sqrt(1 + (fastest / (c * motion.limit)) ** 2) / motion.reach;
       motion.phase += motion.rate * dt;
+      if (motion.clockAt) {
+        const coefs = coefficients('clock', contraction ? motion.rate / c : 0);
+        motion.clockArm = Math.hypot(...contracted('clock', motion.clockAt, coefs).slice(0, 2));
+      }
       motion.clockRate = dilation ? Math.sqrt(1 - ((motion.rate * motion.clockArm) / c) ** 2) : 1;
       motion.turns += motion.clockRate * turns;
       const range = { [SLIDE_X]: TRAM_RANGE, [BOUNCE]: 0.5 }[motion.kind] ?? TAU / 2;
@@ -147,12 +155,13 @@ export class Movers {
       const [cos, sin] = [Math.cos((i * TAU) / 4), Math.sin((i * TAU) / 4)];
       mesh.transform = ([px, py, pz]) => [px * cos - py * sin, px * sin + py * cos, pz];
       mesh.spar = [-sin, cos];
+      mesh.shape = SLAT;
       mesh.box([-0.08, 0, -0.08], [0.08, reach, 0.08], M.wood, M.wood, false);
       // Sail made of slats, so that bending is easy to see
       const sail = (column, row) => (row % 2 ? M.whitePaint : M.redPaint);
       mesh.quad([0.08, 1, 0], [1.2, 1, 0], [1.2, reach, 0], [0.08, reach, 0], sail);
     }
-    mesh.spar = [0, 0];
+    mesh.shape = 0;
     mesh.transform = (point) => point;
   }
 
@@ -160,7 +169,10 @@ export class Movers {
   addCube({ x, y, z, side }) {
     const radius = (side / 2) * Math.SQRT2;
     this.begin({ kind: TURN_Y, pivot: [x, y, z], speed: 1.2, radius });
+    this.solids.cube = this.mesh.motion;
     const mesh = this.mesh;
+    mesh.shape = shapeId('cube');
+    mesh.spar = [1, 0];
     const h = side / 2;
     // Tip the cube's diagonal upright: 45 degrees about x, then atan(1/sqrt(2)) about z
     const [a, b] = [Math.SQRT1_2, Math.atan(Math.SQRT1_2)];
@@ -183,6 +195,7 @@ export class Movers {
         column % (columns - 1) && row % (rows - 1) ? paint : M.blackPaint;
       mesh.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), frame, side / 8);
     });
+    mesh.shape = 0;
     mesh.detail = 1;
     mesh.transform = (point) => point;
   }
@@ -197,9 +210,11 @@ export class Movers {
     this.mesh.normalAt = null;
   }
 
-  addCarousel({ x, z, radius }) {
-    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 2.5, radius, clockArm: radius - 0.13 });
+  addCarousel({ x, z, radius, poles, horse }) {
+    this.begin({ kind: TURN_Y, pivot: [x, 0, z], speed: 2.5, radius, clockAt: [poles + 0.57, 0, 1.6] });
+    this.solids.carousel = this.mesh.motion;
     const mesh = this.mesh;
+    mesh.shape = shapeId('frame');
     mesh.lathe(0, 0, [[radius, 0.22], [radius, 0.32], [0, 0.32]], 24, M.wood);
     mesh.lathe(0, 0, [[0.35, 0.32], [0.35, 3.1]], 10, M.yellowPaint);
     for (let k = 0; k < 24; k++) {
@@ -215,24 +230,80 @@ export class Movers {
       const angle = (i / 6) * TAU;
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
       mesh.transform = ([px, py, pz]) => [px * cos + pz * sin, py, -px * sin + pz * cos];
-      const r = radius - 0.7;
+      const r = poles;
+      mesh.spar = [cos, -sin];
+      mesh.shape = shapeId('pole');
       mesh.lathe(r, 0, [[0.04, 0.32], [0.04, 3]], 6, M.yellowPaint);
       if (i === 0) {
         // One place holds a clock instead of a horse
+        mesh.shape = shapeId('clock');
         mesh.box([r - 0.1, 0.9, -0.7], [r + 0.55, 2.3, 0.7], M.blackPaint, M.blackPaint, false);
         mesh.quad([r + 0.57, 0.95, 0.65], [r + 0.57, 0.95, -0.65], [r + 0.57, 2.25, -0.65], [r + 0.57, 2.25, 0.65], M.clockFace);
         continue;
       }
       // Horses face -z, the direction of travel
       const paint = paints[i - 1];
-      mesh.box([r - 0.17, 0.95, -0.5], [r + 0.17, 1.35, 0.5], paint, paint, false);
-      mesh.box([r - 0.1, 1.25, -0.72], [r + 0.1, 1.85, -0.42], paint, paint, false);
-      mesh.box([r - 0.09, 1.65, -1.0], [r + 0.09, 1.87, -0.6], paint, paint, false);
-      for (const [lx, lz] of [[-0.11, -0.4], [0.11, -0.4], [-0.11, 0.4], [0.11, 0.4]]) {
-        mesh.box([r + lx - 0.05, 0.5, lz - 0.05], [r + lx + 0.05, 0.95, lz + 0.05], paint, paint, false);
+      mesh.shape = shapeId('horse');
+      for (const [[a0, b0, h0], [a1, b1, h1]] of horse) mesh.box([r + a0, h0, -b1], [r + a1, h1, -b0], paint, paint, false);
+    }
+    mesh.shape = 0;
+    mesh.transform = (point) => point;
+  }
+
+  /**
+   * The bricks of the spoked wheel can all get shorter, so gaps open between them. The solid disc
+   * can't do that. Its whole rim has to shrink, against the resistance of everything inside it.
+   */
+  addWheels({ spoked, solid, y, z, radius, rim, depth, spokes }) {
+    const mesh = this.mesh;
+    const half = depth / 2;
+    const at = (r, angle, height) => [r * Math.sin(angle), r * Math.cos(angle), height];
+    const step = TAU / spokes;
+
+    this.begin({ kind: TURN_Z, pivot: [spoked, y, z], speed: -2.5, radius });
+    this.solids.wheel = mesh.motion;
+    for (let k = 0; k < spokes; k++) {
+      const [cos, sin] = [Math.cos(k * step), Math.sin(k * step)];
+      mesh.spar = [sin, cos];
+      mesh.shape = SLAT; // thin across, so it gets narrower the same way
+      mesh.transform = ([px, py, pz]) => [px * cos + py * sin, py * cos - px * sin, pz];
+      mesh.box([-0.02, 0.05, -0.02], [0.02, radius - rim, 0.02], M.wood, M.wood, false);
+      mesh.transform = (point) => point;
+      mesh.shape = shapeId('brick');
+      this.addArc(at, radius - rim, radius, (k - 0.5) * step, (k + 0.5) * step, half, 4, k % 2 ? M.redPaint : M.whitePaint, true);
+    }
+
+    this.begin({ kind: TURN_Z, pivot: [solid, y, z], speed: -2.5, radius });
+    this.solids.disc = mesh.motion;
+    mesh.spar = [0, 1];
+    mesh.shape = shapeId('disc');
+    const edge = (radius - rim) / 3;
+    for (let k = 0; k < spokes; k++) {
+      // Painted like the other wheel
+      const [from, to] = [(k - 0.5) * step, (k + 0.5) * step];
+      const paint = k % 2 ? M.redPaint : M.whitePaint;
+      this.addArc(at, radius - rim, radius, from, to, half, 4, paint, false);
+      for (let ring = 0; ring < 3; ring++) {
+        this.addArc(at, Math.max(0.001, ring * edge), (ring + 1) * edge, from, to, half, 4, k % 2 ? M.bluePaint : M.yellowPaint, false);
       }
     }
-    mesh.transform = (point) => point;
+    mesh.shape = 0;
+  }
+
+  /** Part of a flat ring. `open` ones have ends, others only the outside. */
+  addArc(at, inner, outer, from, to, half, pieces, paint, open) {
+    const mesh = this.mesh;
+    const width = (to - from) / pieces;
+    for (let i = 0; i < pieces; i++) {
+      const [p, q] = [from + i * width, from + (i + 1) * width];
+      mesh.quad(at(outer, q, half), at(outer, p, half), at(inner, p, half), at(inner, q, half), paint, 0.25);
+      mesh.quad(at(outer, p, -half), at(outer, q, -half), at(inner, q, -half), at(inner, p, -half), paint, 0.25);
+      mesh.quad(at(outer, q, -half), at(outer, p, -half), at(outer, p, half), at(outer, q, half), paint, 0.25);
+      if (open) mesh.quad(at(inner, p, -half), at(inner, q, -half), at(inner, q, half), at(inner, p, half), paint, 0.25);
+    }
+    if (!open) return;
+    mesh.quad(at(inner, from, half), at(outer, from, half), at(outer, from, -half), at(inner, from, -half), paint, 0.25);
+    mesh.quad(at(outer, to, half), at(inner, to, half), at(inner, to, -half), at(outer, to, -half), paint, 0.25);
   }
 
   /** Walking in a circle is just turning about its centre, plus swinging limbs. */

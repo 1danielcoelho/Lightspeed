@@ -25,6 +25,11 @@ export const CASES = {
   'ball halfway through a bounce, c = 5': { at: [2.6, 0, 7.6], yaw: 0, pitch: -0.55, run: [0, 0, 0], c: 5, t: 0.4 },
   'under the windmill, c = 2.4': { at: [6.5, 0, -10.8], yaw: 0.1, pitch: 0.9, run: [0, 0, 0], c: 2.4, t: 5 },
   'running past the windmill, c = 1': { at: [9, 0, -7], yaw: 0.35, pitch: 0.6, run: [-1, 0, -1], c: 1, t: 9 },
+  'by the carousel, c = 1': { at: [-3.2, 0, 7.4], yaw: 0.75, run: [0, 0, 0], c: 1, t: 3 },
+  'by the carousel, c = 3': { at: [-3.2, 0, 7.4], yaw: 0.75, run: [0, 0, 0], c: 3, t: 3 },
+  'by the cube, c = 1': { at: [6.2, 0, 6.6], yaw: -1.5, pitch: 0.1, run: [0, 0, 0], c: 1, t: 2.1 },
+  'by the wheels, c = 1': { at: [7.8, 0, -0.6], yaw: 0, run: [0, 0, 0], c: 1, t: 3 },
+  'by the wheels, c = 3': { at: [7.8, 0, -0.6], yaw: 0, run: [0, 0, 0], c: 3, t: 3 },
   'jumping by the trams at 0.89c': { at: [-20, 1, 13.9], yaw: -1.8, run: [9, 4, 0], c: 5, t: 3 },
   'contraction only, 0.89c': {
     at: plaza, yaw: 0.15, run: [0, 0, -10], c: 5, effects: { ...on, delay: false },

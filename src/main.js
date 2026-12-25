@@ -39,7 +39,7 @@ view.renderer.setAnimationLoop(() => {
   const { c, effects } = ui.settings;
   const villageDt = player.update(dt, input.read(), c, effects.dilation);
   const heard = footsteps.update(dt, player);
-  movers.update(villageDt, c, effects.dilation);
+  movers.update(villageDt, c, effects);
   sound.enabled = ui.settings.sound;
   if (heard) sound.play(heard);
   sound.update(ambience.update(dt, player, c, effects), Math.hypot(...player.w));

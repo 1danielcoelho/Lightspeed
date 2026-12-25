@@ -70,7 +70,7 @@ test('Doppler factors match the textbook', () => {
     // Something moving past a camera at rest shows pure time dilation
     const motion = { kind: SLIDE_X, phase: 0, strides: 0 };
     const body = { index: 0, motion, rate: beta, swing: [0, 0] };
-    const hit = { motion: 0, body, s: 5, position: [0, 0, 0] };
+    const hit = { motion: 0, body, s: 5, place: [0, 0, 0] };
     near(dopplerFactor([0, 0, -1], lorentzMatrix([0, 0, 0]), hit), 1 / gamma, 1e-6, 'passing');
   }
 });
